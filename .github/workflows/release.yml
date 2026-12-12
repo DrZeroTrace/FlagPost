@@ -1,0 +1,45 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Rust toolchain
+        shell: pwsh
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - name: Build
+        shell: pwsh
+        run: |
+          # Keine Pfade des Build-Servers in die exe schreiben
+          $env:RUSTFLAGS = "--remap-path-prefix=$env:USERPROFILE=~ --remap-path-prefix=$env:GITHUB_WORKSPACE=flagpost"
+          cargo build --release --locked
+
+      - name: Release notes
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash target/release/FlagPost.exe -Algorithm SHA256).Hash.ToLower()
+          $notes = Get-Content "docs/releases/$env:GITHUB_REF_NAME.md" -Raw
+          $notes += "`n### Verify the download`n``````text`nSHA-256  $hash`n```````nPowerShell: ``Get-FileHash .\FlagPost.exe -Algorithm SHA256```n`n**Requirements:** Windows 10 / 11, 64-bit`n"
+          Set-Content -Path release-notes.md -Value $notes -Encoding utf8
+
+      - name: Publish
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $version = $env:GITHUB_REF_NAME.TrimStart('v')
+          gh release create $env:GITHUB_REF_NAME target/release/FlagPost.exe `
+            --title "FlagPost $version" --notes-file release-notes.md --verify-tag
