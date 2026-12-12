@@ -3,6 +3,7 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -13,6 +14,19 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Version
+        shell: pwsh
+        run: |
+          # Bei manuellem Start kommt die Version aus Cargo.toml
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $tag = $env:GITHUB_REF_NAME
+          } else {
+            $line = Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1
+            $tag = 'v' + $line.Matches[0].Groups[1].Value
+          }
+          "TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          if (-not (Test-Path "docs/releases/$tag.md")) { throw "docs/releases/$tag.md fehlt" }
 
       - name: Rust toolchain
         shell: pwsh
@@ -31,7 +45,7 @@ jobs:
         shell: pwsh
         run: |
           $hash = (Get-FileHash target/release/FlagPost.exe -Algorithm SHA256).Hash.ToLower()
-          $notes = Get-Content "docs/releases/$env:GITHUB_REF_NAME.md" -Raw
+          $notes = Get-Content "docs/releases/$env:TAG.md" -Raw
           $notes += "`n### Verify the download`n``````text`nSHA-256  $hash`n```````nPowerShell: ``Get-FileHash .\FlagPost.exe -Algorithm SHA256```n`n**Requirements:** Windows 10 / 11, 64-bit`n"
           Set-Content -Path release-notes.md -Value $notes -Encoding utf8
 
@@ -40,6 +54,6 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $version = $env:GITHUB_REF_NAME.TrimStart('v')
-          gh release create $env:GITHUB_REF_NAME target/release/FlagPost.exe `
-            --title "FlagPost $version" --notes-file release-notes.md --verify-tag
+          $version = $env:TAG.TrimStart('v')
+          gh release create $env:TAG target/release/FlagPost.exe `
+            --target $env:GITHUB_SHA --title "FlagPost $version" --notes-file release-notes.md
