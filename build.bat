@@ -7,6 +7,13 @@ title FlagPost - Build
 where cargo >nul 2>nul
 if errorlevel 1 goto :no_cargo
 
+rem Lokale Pfade (Benutzername, Projektordner) nicht in die exe schreiben.
+set "PROJECT_DIR=%CD%"
+if not exist ".cargo" mkdir ".cargo"
+> ".cargo\config.toml" echo # Automatisch von build.bat erzeugt - nicht einchecken.
+>> ".cargo\config.toml" echo [build]
+>> ".cargo\config.toml" echo rustflags = ['--remap-path-prefix=%USERPROFILE%=~', '--remap-path-prefix=%PROJECT_DIR%=flagpost']
+
 echo.
 echo  FlagPost wird gebaut ... beim ersten Mal dauert das einige Minuten.
 echo.
