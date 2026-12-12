@@ -125,6 +125,10 @@ Use these settings? (Y/n):
 
 ### Provider notes
 
+> **Gmail and most big providers don't accept your normal password** in e-mail programs. Create an **app password** once and use that in FlagPost.
+> Gmail: turn on 2-Step Verification, then open **https://myaccount.google.com/apppasswords**, name it `FlagPost`, click **Create** and paste the 16-character code.
+
+
 | Provider | What you need |
 |---|---|
 | **GMX, WEB.DE, freenet** | Enable IMAP once in the webmail settings (*POP3/IMAP access*). |
