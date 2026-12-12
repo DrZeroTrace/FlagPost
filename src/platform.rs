@@ -18,7 +18,10 @@ mod imp {
     use std::ffi::c_void;
     use std::ptr::{null, null_mut};
     use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, ERROR_SUCCESS, HANDLE};
-    use windows_sys::Win32::System::Console::AllocConsole;
+    use windows_sys::Win32::System::Console::{
+        AllocConsole, GetConsoleMode, GetStdHandle, SetConsoleCP, SetConsoleMode, SetConsoleOutputCP,
+        SetConsoleTitleW, ENABLE_VIRTUAL_TERMINAL_PROCESSING, STD_OUTPUT_HANDLE,
+    };
     use windows_sys::Win32::System::Registry::{
         RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ,
     };
@@ -144,9 +147,22 @@ mod imp {
         unsafe { MessageBoxW(null_mut(), body.as_ptr(), caption.as_ptr(), MB_OK | MB_ICONERROR) };
     }
 
-    /// Für die Kontoeinrichtung: eigenes Konsolenfenster öffnen.
+    /// Für die Kontoeinrichtung: eigenes Konsolenfenster öffnen, UTF-8 und
+    /// ANSI-Steuerzeichen (Bildschirm löschen) einschalten.
     pub fn open_console() {
-        unsafe { AllocConsole() };
+        const UTF8: u32 = 65001;
+        unsafe {
+            AllocConsole();
+            SetConsoleOutputCP(UTF8);
+            SetConsoleCP(UTF8);
+            let out = GetStdHandle(STD_OUTPUT_HANDLE);
+            let mut mode = 0;
+            if !out.is_null() && GetConsoleMode(out, &mut mode) != 0 {
+                SetConsoleMode(out, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+            }
+            let title = wide(APP_NAME);
+            SetConsoleTitleW(title.as_ptr());
+        }
     }
 }
 
