@@ -1,12 +1,14 @@
-//! Tray-Symbol, Kontextmenü und Ereignisschleife.
+//! Tray-Symbol, Kontextmenü, Sprachauswahl und Ereignisschleife.
 
+use crate::i18n::{self, Lang};
 use crate::icon::{self, Look};
 use crate::mail::{self, AccountInfo, AccountState, Command, Event};
-use crate::platform;
+use crate::picker::{Outcome, Picker};
+use crate::{config, platform, tr, trf};
 use std::collections::HashMap;
 use tokio::sync::mpsc::UnboundedSender;
 use tray_icon::menu::{
-    CheckMenuItem, Icon as MenuIcon, IconMenuItem, Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem,
+    CheckMenuItem, Icon as MenuIcon, IconMenuItem, Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem, Submenu,
 };
 use tray_icon::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use winit::application::ApplicationHandler;
@@ -25,36 +27,10 @@ pub enum UserEvent {
     SetupClosed,
 }
 
-struct AccountRow {
-    info: AccountInfo,
-    state: AccountState,
-    item: IconMenuItem,
-}
-
-struct Fixed {
-    ack_all: MenuItem,
-    check: MenuItem,
-    manage: MenuItem,
-    autostart: CheckMenuItem,
-    quit: MenuItem,
-}
-
-struct App {
-    proxy: EventLoopProxy<UserEvent>,
-    cmds: UnboundedSender<Command>,
-    tray: Option<TrayIcon>,
-    fixed: Fixed,
-    accounts: Vec<AccountRow>,
-    by_menu_id: HashMap<MenuId, usize>,
-    config_error: Option<String>,
-    setup_running: bool,
-    current_look: Option<Look>,
-}
-
 pub fn run() -> Result<(), String> {
     let event_loop = EventLoop::<UserEvent>::with_user_event()
         .build()
-        .map_err(|e| format!("Ereignisschleife: {e}"))?;
+        .map_err(|e| trf!("Ereignisschleife: {e}", "Event loop: {e}"))?;
     event_loop.set_control_flow(ControlFlow::Wait);
     let proxy = event_loop.create_proxy();
 
@@ -67,31 +43,154 @@ pub fn run() -> Result<(), String> {
         let _ = p.send_event(UserEvent::Menu(e));
     })));
 
-    let p = proxy.clone();
-    let cmds = mail::spawn(move |e| {
-        let _ = p.send_event(UserEvent::Mail(e));
-    })?;
+    let mut app = App { proxy, tray: None, picker: None };
+    event_loop.run_app(&mut app).map_err(|e| trf!("Ereignisschleife: {e}", "Event loop: {e}"))
+}
 
-    let fixed = Fixed {
-        ack_all: MenuItem::new("Alle als gesehen markieren", false, None),
-        check: MenuItem::new("Jetzt prüfen", true, None),
-        manage: MenuItem::new("Konten verwalten …", true, None),
-        autostart: CheckMenuItem::new("Mit Windows starten", true, platform::autostart_enabled(), None),
-        quit: MenuItem::new("Beenden", true, None),
-    };
+/// Oberste Ebene: erst Sprachauswahl (falls nötig), dann das Tray-Programm.
+struct App {
+    proxy: EventLoopProxy<UserEvent>,
+    tray: Option<TrayApp>,
+    picker: Option<Picker>,
+}
 
-    let mut app = App {
-        proxy,
-        cmds,
-        tray: None,
-        fixed,
-        accounts: Vec::new(),
-        by_menu_id: HashMap::new(),
-        config_error: None,
-        setup_running: false,
-        current_look: None,
-    };
-    event_loop.run_app(&mut app).map_err(|e| format!("Ereignisschleife: {e}"))
+impl App {
+    fn start_tray(&mut self) {
+        match TrayApp::start(self.proxy.clone()) {
+            Ok(t) => self.tray = Some(t),
+            Err(e) => platform::error_box(&trf!("FlagPost konnte nicht starten:\n{e}", "FlagPost failed to start:\n{e}")),
+        }
+    }
+}
+
+impl ApplicationHandler<UserEvent> for App {
+    fn new_events(&mut self, el: &ActiveEventLoop, cause: StartCause) {
+        if cause != StartCause::Init || self.tray.is_some() || self.picker.is_some() {
+            return;
+        }
+        let saved = config::load().ok().and_then(|c| c.lang());
+        match saved {
+            Some(lang) => {
+                i18n::set(lang);
+                self.start_tray();
+            }
+            None => match Picker::open(el, Lang::De) {
+                Ok(p) => self.picker = Some(p),
+                Err(_) => {
+                    // Ohne Fenster nicht blockieren: Deutsch annehmen und weitermachen.
+                    i18n::set(Lang::De);
+                    self.start_tray();
+                }
+            },
+        }
+        if self.tray.is_none() && self.picker.is_none() {
+            el.exit();
+        }
+    }
+
+    fn resumed(&mut self, _el: &ActiveEventLoop) {}
+
+    fn window_event(&mut self, el: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        let Some(picker) = self.picker.as_mut() else { return };
+        if picker.id() != id {
+            return;
+        }
+        match picker.handle(event) {
+            None => {}
+            Some(Outcome::Closed) => {
+                self.picker = None;
+                el.exit();
+            }
+            Some(Outcome::Chosen { lang, autostart }) => {
+                self.picker = None;
+                i18n::set(lang);
+                if let Err(e) = config::save_language(lang) {
+                    platform::error_box(&e);
+                }
+                if autostart {
+                    if let Err(e) = platform::set_autostart(true) {
+                        platform::error_box(&e);
+                    }
+                }
+                self.start_tray();
+                if self.tray.is_none() {
+                    el.exit();
+                }
+            }
+        }
+    }
+
+    fn user_event(&mut self, el: &ActiveEventLoop, event: UserEvent) {
+        if let Some(tray) = self.tray.as_mut() {
+            if tray.handle(el, event) {
+                self.tray = None;
+                el.exit();
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ Tray-Programm
+
+struct AccountRow {
+    info: AccountInfo,
+    state: AccountState,
+    item: IconMenuItem,
+}
+
+struct Fixed {
+    ack_all: MenuItem,
+    check: MenuItem,
+    manage: MenuItem,
+    autostart: CheckMenuItem,
+    language: Submenu,
+    lang_de: CheckMenuItem,
+    lang_en: CheckMenuItem,
+    quit: MenuItem,
+}
+
+impl Fixed {
+    fn new() -> Fixed {
+        let lang_de = CheckMenuItem::new(Lang::De.native_name(), true, i18n::get() == Lang::De, None);
+        let lang_en = CheckMenuItem::new(Lang::En.native_name(), true, i18n::get() == Lang::En, None);
+        let language = Submenu::new("Sprache / Language", true);
+        let _ = language.append_items(&[&lang_de, &lang_en]);
+        let f = Fixed {
+            ack_all: MenuItem::new("", false, None),
+            check: MenuItem::new("", true, None),
+            manage: MenuItem::new("", true, None),
+            autostart: CheckMenuItem::new("", true, platform::autostart_enabled(), None),
+            language,
+            lang_de,
+            lang_en,
+            quit: MenuItem::new("", true, None),
+        };
+        f.apply_texts();
+        f
+    }
+
+    /// Setzt alle Menütexte in der aktiven Sprache.
+    fn apply_texts(&self) {
+        self.ack_all.set_text(tr!("Alle als gesehen markieren", "Mark all as seen"));
+        self.check.set_text(tr!("Jetzt prüfen", "Check now"));
+        self.manage.set_text(tr!("Konten verwalten …", "Manage accounts …"));
+        self.autostart.set_text(tr!("Mit Windows starten", "Start with Windows"));
+        self.quit.set_text(tr!("Beenden", "Quit"));
+        self.lang_de.set_checked(i18n::get() == Lang::De);
+        self.lang_en.set_checked(i18n::get() == Lang::En);
+    }
+}
+
+struct TrayApp {
+    proxy: EventLoopProxy<UserEvent>,
+    cmds: UnboundedSender<Command>,
+    tray: Option<TrayIcon>,
+    fixed: Fixed,
+    accounts: Vec<AccountRow>,
+    by_menu_id: HashMap<MenuId, usize>,
+    config_error: Option<String>,
+    setup_running: bool,
+    current_look: Option<Look>,
 }
 
 fn menu_icon(look: Look) -> Option<MenuIcon> {
@@ -104,11 +203,12 @@ fn menu_escape(s: &str) -> String {
     s.replace('&', "&&")
 }
 
-fn plural(n: usize) -> &'static str {
-    if n == 1 {
-        "E-Mail"
-    } else {
-        "E-Mails"
+fn mails(n: usize) -> String {
+    match (i18n::get(), n) {
+        (Lang::De, 1) => "1 neue E-Mail".into(),
+        (Lang::De, n) => format!("{n} neue E-Mails"),
+        (Lang::En, 1) => "1 new message".into(),
+        (Lang::En, n) => format!("{n} new messages"),
     }
 }
 
@@ -132,12 +232,12 @@ impl AccountRow {
     /// Text der rechten Spalte im Menü (per Tabulator rechtsbündig).
     fn right_label(&self) -> String {
         match &self.state {
-            AccountState::Connecting => "verbinde …".into(),
-            AccountState::Online { fresh, .. } if *fresh > 0 => format!("{fresh} neu"),
-            AccountState::Online { unseen, .. } if *unseen > 0 => format!("{unseen} ungelesen"),
-            AccountState::Online { .. } => "keine".into(),
-            AccountState::Offline(_) => "offline".into(),
-            AccountState::AuthFailed(_) => "Anmeldung fehlgeschlagen".into(),
+            AccountState::Connecting => tr!("verbinde …", "connecting …").into(),
+            AccountState::Online { fresh, .. } if *fresh > 0 => trf!("{fresh} neu", "{fresh} new"),
+            AccountState::Online { unseen, .. } if *unseen > 0 => trf!("{unseen} ungelesen", "{unseen} unread"),
+            AccountState::Online { .. } => tr!("keine", "none").into(),
+            AccountState::Offline(_) => tr!("offline", "offline").into(),
+            AccountState::AuthFailed(_) => tr!("Anmeldung fehlgeschlagen", "login failed").into(),
         }
     }
 
@@ -156,17 +256,36 @@ impl AccountRow {
     }
 }
 
-impl App {
+impl TrayApp {
+    fn start(proxy: EventLoopProxy<UserEvent>) -> Result<TrayApp, String> {
+        let p = proxy.clone();
+        let cmds = mail::spawn(move |e| {
+            let _ = p.send_event(UserEvent::Mail(e));
+        })?;
+        let mut app = TrayApp {
+            proxy,
+            cmds,
+            tray: None,
+            fixed: Fixed::new(),
+            accounts: Vec::new(),
+            by_menu_id: HashMap::new(),
+            config_error: None,
+            setup_running: false,
+            current_look: None,
+        };
+        app.create_tray()?;
+        Ok(app)
+    }
+
     fn build_menu(&mut self) -> Menu {
         let menu = Menu::new();
         self.by_menu_id.clear();
 
         if self.accounts.is_empty() {
-            let hint = self
-                .config_error
-                .as_deref()
-                .map(|e| truncate_chars(&format!("Fehler: {e}"), 80))
-                .unwrap_or_else(|| "Noch kein Konto eingerichtet".into());
+            let hint = match self.config_error.as_deref() {
+                Some(e) => truncate_chars(&trf!("Fehler: {e}", "Error: {e}"), 80),
+                None => tr!("Noch kein Konto eingerichtet", "No account set up yet").into(),
+            };
             let _ = menu.append(&MenuItem::new(menu_escape(&hint), false, None));
         } else {
             for (i, row) in self.accounts.iter().enumerate() {
@@ -183,6 +302,7 @@ impl App {
             &PredefinedMenuItem::separator(),
             &self.fixed.manage,
             &self.fixed.autostart,
+            &self.fixed.language,
             &PredefinedMenuItem::separator(),
             &self.fixed.quit,
         ]);
@@ -207,7 +327,11 @@ impl App {
 
     fn tooltip(&self) -> String {
         if self.accounts.is_empty() {
-            return "FlagPost – kein Konto eingerichtet (Rechtsklick → Konten verwalten)".into();
+            return tr!(
+                "FlagPost – kein Konto eingerichtet (Rechtsklick → Konten verwalten)",
+                "FlagPost – no account set up (right-click → Manage accounts)"
+            )
+            .into();
         }
         let total = self.total_fresh();
         let text = if total > 0 {
@@ -217,7 +341,7 @@ impl App {
                 .filter(|a| a.fresh() > 0)
                 .map(|a| format!("{} {}", a.info.name, a.fresh()))
                 .collect();
-            format!("FlagPost – {total} neue {} ({})", plural(total), parts.join(" · "))
+            format!("FlagPost – {} ({})", mails(total), parts.join(" · "))
         } else {
             let problems: Vec<&str> = self
                 .accounts
@@ -225,10 +349,11 @@ impl App {
                 .filter(|a| matches!(a.state, AccountState::Offline(_) | AccountState::AuthFailed(_)))
                 .map(|a| a.info.name.as_str())
                 .collect();
+            let none = tr!("FlagPost – keine neuen E-Mails", "FlagPost – no new mail");
             if problems.is_empty() {
-                "FlagPost – keine neuen E-Mails".into()
+                none.into()
             } else {
-                format!("FlagPost – keine neuen E-Mails · Problem: {}", problems.join(", "))
+                format!("{none} · {} {}", tr!("Problem:", "Problem:"), problems.join(", "))
             }
         };
         truncate_chars(&text, TOOLTIP_MAX)
@@ -255,22 +380,23 @@ impl App {
         self.refresh_tray();
     }
 
-    fn create_tray(&mut self) {
+    fn create_tray(&mut self) -> Result<(), String> {
         let menu = self.build_menu();
-        match TrayIconBuilder::new()
+        let tray = TrayIconBuilder::new()
             .with_icon(icon::tray_icon(Look::Offline))
-            .with_tooltip("FlagPost – startet …")
+            .with_tooltip(tr!("FlagPost – startet …", "FlagPost – starting …"))
             .with_menu(Box::new(menu))
             .with_menu_on_left_click(false)
             .build()
-        {
-            Ok(t) => {
-                self.tray = Some(t);
-                self.current_look = Some(Look::Offline);
-                self.refresh_tray();
-            }
-            Err(e) => platform::error_box(&format!("Tray-Symbol konnte nicht erstellt werden:\n{e}")),
-        }
+            .map_err(|e| trf!("Tray-Symbol konnte nicht erstellt werden: {e}", "Could not create tray icon: {e}"))?;
+        self.tray = Some(tray);
+        self.current_look = Some(Look::Offline);
+        self.refresh_tray();
+        Ok(())
+    }
+
+    fn send(&self, cmd: Command) {
+        let _ = self.cmds.send(cmd);
     }
 
     fn open_account(&self, idx: usize) {
@@ -280,7 +406,7 @@ impl App {
                 platform::error_box(&e);
             }
         }
-        let _ = self.cmds.send(Command::Acknowledge(Some(row.info.id.clone())));
+        self.send(Command::Acknowledge(Some(row.info.id.clone())));
     }
 
     /// Linksklick: Konten mit neuer Post öffnen, sonst das erste Konto.
@@ -307,7 +433,7 @@ impl App {
         }
         let exe = match std::env::current_exe() {
             Ok(p) => p,
-            Err(e) => return platform::error_box(&format!("Programmpfad unbekannt: {e}")),
+            Err(e) => return platform::error_box(&trf!("Programmpfad unbekannt: {e}", "Unknown program path: {e}")),
         };
         match std::process::Command::new(exe).arg("--setup").spawn() {
             Ok(mut child) => {
@@ -318,8 +444,22 @@ impl App {
                     let _ = proxy.send_event(UserEvent::SetupClosed);
                 });
             }
-            Err(e) => platform::error_box(&format!("Kontoverwaltung konnte nicht starten: {e}")),
+            Err(e) => platform::error_box(&trf!(
+                "Kontoverwaltung konnte nicht starten: {e}",
+                "Could not open account manager: {e}"
+            )),
         }
+    }
+
+    fn switch_language(&mut self, lang: Lang) {
+        if i18n::get() != lang {
+            i18n::set(lang);
+            if let Err(e) = config::save_language(lang) {
+                platform::error_box(&e);
+            }
+        }
+        self.fixed.apply_texts();
+        self.rebuild();
     }
 
     fn on_mail_event(&mut self, ev: Event) {
@@ -354,13 +494,14 @@ impl App {
         }
     }
 
-    fn on_menu(&mut self, el: &ActiveEventLoop, id: MenuId) {
+    /// Menüauswahl. Rückgabe `true` = Programm beenden.
+    fn on_menu(&mut self, id: MenuId) -> bool {
         if let Some(&idx) = self.by_menu_id.get(&id) {
             self.open_account(idx);
         } else if id == *self.fixed.ack_all.id() {
-            let _ = self.cmds.send(Command::Acknowledge(None));
+            self.send(Command::Acknowledge(None));
         } else if id == *self.fixed.check.id() {
-            let _ = self.cmds.send(Command::CheckNow);
+            self.send(Command::CheckNow);
         } else if id == *self.fixed.manage.id() {
             self.launch_setup();
         } else if id == *self.fixed.autostart.id() {
@@ -369,26 +510,20 @@ impl App {
                 platform::error_box(&e);
             }
             self.fixed.autostart.set_checked(platform::autostart_enabled());
+        } else if id == *self.fixed.lang_de.id() {
+            self.switch_language(Lang::De);
+        } else if id == *self.fixed.lang_en.id() {
+            self.switch_language(Lang::En);
         } else if id == *self.fixed.quit.id() {
-            let _ = self.cmds.send(Command::Quit);
+            self.send(Command::Quit);
             self.tray = None;
-            el.exit();
+            return true;
         }
-    }
-}
-
-impl ApplicationHandler<UserEvent> for App {
-    fn new_events(&mut self, _el: &ActiveEventLoop, cause: StartCause) {
-        if cause == StartCause::Init && self.tray.is_none() {
-            self.create_tray();
-        }
+        false
     }
 
-    fn resumed(&mut self, _el: &ActiveEventLoop) {}
-
-    fn window_event(&mut self, _el: &ActiveEventLoop, _id: WindowId, _event: WindowEvent) {}
-
-    fn user_event(&mut self, el: &ActiveEventLoop, event: UserEvent) {
+    /// Rückgabe `true` = Programm beenden.
+    fn handle(&mut self, _el: &ActiveEventLoop, event: UserEvent) -> bool {
         match event {
             UserEvent::Tray(TrayIconEvent::Click {
                 button: MouseButton::Left,
@@ -396,12 +531,13 @@ impl ApplicationHandler<UserEvent> for App {
                 ..
             }) => self.on_left_click(),
             UserEvent::Tray(_) => {}
-            UserEvent::Menu(e) => self.on_menu(el, e.id),
+            UserEvent::Menu(e) => return self.on_menu(e.id),
             UserEvent::Mail(e) => self.on_mail_event(e),
             UserEvent::SetupClosed => {
                 self.setup_running = false;
-                let _ = self.cmds.send(Command::Reload);
+                self.send(Command::Reload);
             }
         }
+        false
     }
 }

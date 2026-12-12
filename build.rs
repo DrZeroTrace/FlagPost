@@ -7,7 +7,7 @@ fn main() {
         let mut res = winresource::WindowsResource::new();
         res.set_icon("assets/flagpost.ico")
             .set("ProductName", "FlagPost")
-            .set("FileDescription", "FlagPost – E-Mail-Benachrichtigung")
+            .set("FileDescription", "FlagPost – mail notifier")
             .set("CompanyName", "Dr.ZeroTrace")
             .set("LegalCopyright", "© 2026 Dr.ZeroTrace")
             .set("OriginalFilename", "FlagPost.exe")

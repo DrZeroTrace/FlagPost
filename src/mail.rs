@@ -5,6 +5,7 @@
 
 use crate::config::{self, Account};
 use crate::secret;
+use crate::{tr, trf};
 use async_imap::types::Uid;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -83,13 +84,13 @@ where
             let rt = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
                 Ok(rt) => rt,
                 Err(e) => {
-                    notify(Event::ConfigError(format!("Laufzeit konnte nicht starten: {e}")));
+                    notify(Event::ConfigError(trf!("Laufzeit konnte nicht starten: {e}", "Runtime failed to start: {e}")));
                     return;
                 }
             };
             rt.block_on(manager(rx, notify));
         })
-        .map_err(|e| format!("Hintergrund-Thread konnte nicht starten: {e}"))?;
+        .map_err(|e| trf!("Hintergrund-Thread konnte nicht starten: {e}", "Background thread failed to start: {e}"))?;
     Ok(tx)
 }
 
@@ -234,7 +235,7 @@ async fn with_timeout<T, E: std::fmt::Display>(
     match timeout(COMMAND_TIMEOUT, fut).await {
         Ok(Ok(v)) => Ok(v),
         Ok(Err(e)) => Err(SessionError::Other(format!("{what}: {e}"))),
-        Err(_) => Err(SessionError::Other(format!("{what}: Zeitüberschreitung"))),
+        Err(_) => Err(SessionError::Other(trf!("{what}: Zeitüberschreitung", "{what}: timed out"))),
     }
 }
 
@@ -246,7 +247,7 @@ fn tls_connector() -> Result<TlsConnector, String> {
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let cfg = ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
-        .map_err(|e| format!("TLS-Konfiguration: {e}"))?
+        .map_err(|e| trf!("TLS-Konfiguration: {e}", "TLS configuration: {e}"))?
         .with_root_certificates(roots)
         .with_no_client_auth();
     Ok(TlsConnector::from(Arc::new(cfg)))
@@ -256,32 +257,39 @@ fn tls_connector() -> Result<TlsConnector, String> {
 async fn connect(acc: &Account, password: &str) -> Result<Session, SessionError> {
     let tcp = match timeout(CONNECT_TIMEOUT, TcpStream::connect((acc.host.as_str(), acc.port))).await {
         Ok(Ok(s)) => s,
-        Ok(Err(e)) => return Err(SessionError::Other(format!("{} nicht erreichbar: {e}", acc.host))),
-        Err(_) => return Err(SessionError::Other(format!("{} antwortet nicht", acc.host))),
+        Ok(Err(e)) => {
+            return Err(SessionError::Other(trf!("{} nicht erreichbar: {}", "{} unreachable: {}", acc.host, e)))
+        }
+        Err(_) => return Err(SessionError::Other(trf!("{} antwortet nicht", "{} is not responding", acc.host))),
     };
     let _ = tcp.set_nodelay(true);
 
     let server = ServerName::try_from(acc.host.clone())
-        .map_err(|_| SessionError::Other(format!("ungültiger Servername {}", acc.host)))?;
+        .map_err(|_| SessionError::Other(trf!("ungültiger Servername {}", "invalid server name {}", acc.host)))?;
     let connector = tls_connector().map_err(SessionError::Other)?;
     let tls = with_timeout("TLS", connector.connect(server, tcp)).await?;
 
     let mut client = async_imap::Client::new(tls);
     match timeout(COMMAND_TIMEOUT, client.read_response()).await {
         Ok(Ok(Some(_))) => {}
-        Ok(Ok(None)) => return Err(SessionError::Other("Server hat die Verbindung geschlossen".into())),
-        Ok(Err(e)) => return Err(SessionError::Other(format!("Begrüßung: {e}"))),
-        Err(_) => return Err(SessionError::Other("Begrüßung: Zeitüberschreitung".into())),
+        Ok(Ok(None)) => {
+            return Err(SessionError::Other(
+                tr!("Server hat die Verbindung geschlossen", "Server closed the connection").into(),
+            ))
+        }
+        Ok(Err(e)) => return Err(SessionError::Other(trf!("Begrüßung: {e}", "Greeting: {e}"))),
+        Err(_) => return Err(SessionError::Other(tr!("Begrüßung: Zeitüberschreitung", "Greeting: timed out").into())),
     }
 
     match timeout(COMMAND_TIMEOUT, client.login(&acc.username, password)).await {
         Ok(Ok(session)) => Ok(session),
-        Ok(Err((async_imap::error::Error::No(msg), _))) => Err(SessionError::Auth(format!(
+        Ok(Err((async_imap::error::Error::No(msg), _))) => Err(SessionError::Auth(trf!(
             "Anmeldung abgelehnt ({})",
+            "Login rejected ({})",
             msg.trim()
         ))),
-        Ok(Err((e, _))) => Err(SessionError::Other(format!("Anmeldung: {e}"))),
-        Err(_) => Err(SessionError::Other("Anmeldung: Zeitüberschreitung".into())),
+        Ok(Err((e, _))) => Err(SessionError::Other(trf!("Anmeldung: {e}", "Login: {e}"))),
+        Err(_) => Err(SessionError::Other(tr!("Anmeldung: Zeitüberschreitung", "Login: timed out").into())),
     }
 }
 
@@ -291,8 +299,8 @@ pub async fn test_account(acc: &Account, password: &str) -> Result<usize, String
         SessionError::Auth(m) | SessionError::Other(m) => m,
     };
     let mut session = connect(acc, password).await.map_err(err)?;
-    with_timeout("Ordner öffnen", session.select(&acc.mailbox)).await.map_err(err)?;
-    let unseen = with_timeout("Suche", session.uid_search("UNSEEN")).await.map_err(err)?;
+    with_timeout(tr!("Ordner öffnen", "Open folder"), session.select(&acc.mailbox)).await.map_err(err)?;
+    let unseen = with_timeout(tr!("Suche", "Search"), session.uid_search("UNSEEN")).await.map_err(err)?;
     let _ = timeout(Duration::from_secs(5), session.logout()).await;
     Ok(unseen.len())
 }
@@ -305,13 +313,13 @@ async fn run_session(
     acknowledged: &mut HashSet<Uid>,
 ) -> Result<SessionEnd, SessionError> {
     let mut session = connect(acc, password).await?;
-    with_timeout("Ordner öffnen", session.select(&acc.mailbox)).await?;
-    let caps = with_timeout("Fähigkeiten", session.capabilities()).await?;
+    with_timeout(tr!("Ordner öffnen", "Open folder"), session.select(&acc.mailbox)).await?;
+    let caps = with_timeout(tr!("Fähigkeiten", "Capabilities"), session.capabilities()).await?;
     let can_idle = caps.has_str("IDLE");
 
     let mut unseen: HashSet<Uid>;
     loop {
-        unseen = with_timeout("Suche", session.uid_search("UNSEEN")).await?;
+        unseen = with_timeout(tr!("Suche", "Search"), session.uid_search("UNSEEN")).await?;
         // Gelesene oder gelöschte Mails aus der „gesehen“-Liste entfernen.
         acknowledged.retain(|uid| unseen.contains(uid));
         let fresh = unseen.iter().filter(|uid| !acknowledged.contains(uid)).count();
@@ -332,7 +340,7 @@ async fn run_session(
                 }
             };
             let cmd = outcome.map_err(|e| SessionError::Other(format!("IDLE: {e}")))?;
-            session = with_timeout("IDLE beenden", idle.done()).await?;
+            session = with_timeout(tr!("IDLE beenden", "End IDLE"), idle.done()).await?;
             cmd
         } else {
             tokio::select! {

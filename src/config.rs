@@ -1,6 +1,8 @@
 //! Konfiguration: Liste der E-Mail-Konten als TOML in %APPDATA%\Dr.ZeroTrace\FlagPost.
 //! Passwörter stehen NICHT hier, sondern in der Windows-Anmeldeinformationsverwaltung.
 
+use crate::i18n::Lang;
+use crate::trf;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
@@ -28,8 +30,17 @@ pub struct Account {
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 pub struct Config {
+    /// Oberflächensprache („de“ oder „en“). Fehlt sie, fragt FlagPost beim Start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
     #[serde(default, rename = "account")]
     pub accounts: Vec<Account>,
+}
+
+impl Config {
+    pub fn lang(&self) -> Option<Lang> {
+        self.language.as_deref().and_then(Lang::from_code)
+    }
 }
 
 fn default_port() -> u16 {
@@ -58,14 +69,22 @@ pub fn load() -> Result<Config, String> {
     let raw = match fs::read_to_string(&p) {
         Ok(s) => s,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Config::default()),
-        Err(e) => return Err(format!("{} kann nicht gelesen werden: {e}", p.display())),
+        Err(e) => return Err(trf!("{} kann nicht gelesen werden: {}", "Cannot read {}: {}", p.display(), e)),
     };
     let cfg: Config =
-        toml::from_str(&raw).map_err(|e| format!("{} ist fehlerhaft: {e}", p.display()))?;
+        toml::from_str(&raw).map_err(|e| trf!("{} ist fehlerhaft: {}", "{} is invalid: {}", p.display(), e))?;
     for acc in &cfg.accounts {
         acc.validate()?;
     }
     Ok(cfg)
+}
+
+/// Speichert nur die Sprache und lässt die Konten unverändert.
+/// Ist die vorhandene Datei fehlerhaft, wird sie nicht überschrieben.
+pub fn save_language(lang: Lang) -> Result<(), String> {
+    let mut cfg = load()?;
+    cfg.language = Some(lang.code().to_owned());
+    save(&cfg)
 }
 
 /// Speichert atomar (erst temporäre Datei, dann umbenennen).
@@ -74,14 +93,14 @@ pub fn save(cfg: &Config) -> Result<(), String> {
         acc.validate()?;
     }
     let d = dir();
-    fs::create_dir_all(&d).map_err(|e| format!("{} kann nicht angelegt werden: {e}", d.display()))?;
+    fs::create_dir_all(&d).map_err(|e| trf!("{} kann nicht angelegt werden: {}", "Cannot create {}: {}", d.display(), e))?;
     let body = toml::to_string_pretty(cfg).map_err(|e| e.to_string())?;
     let content = format!(
-        "# FlagPost – Konten\n# Passwörter liegen in der Windows-Anmeldeinformationsverwaltung, nicht in dieser Datei.\n\n{body}"
+        "# FlagPost – accounts / Konten\n# Passwords are stored in the Windows Credential Manager, not in this file.\n\n{body}"
     );
     let tmp = d.join("config.toml.tmp");
-    fs::write(&tmp, content).map_err(|e| format!("Speichern fehlgeschlagen: {e}"))?;
-    fs::rename(&tmp, path()).map_err(|e| format!("Speichern fehlgeschlagen: {e}"))
+    fs::write(&tmp, content).map_err(|e| trf!("Speichern fehlgeschlagen: {e}", "Saving failed: {e}"))?;
+    fs::rename(&tmp, path()).map_err(|e| trf!("Speichern fehlgeschlagen: {e}", "Saving failed: {e}"))
 }
 
 /// Erzeugt eine neue, praktisch eindeutige Konto-ID.
@@ -104,10 +123,10 @@ impl Account {
     pub fn validate(&self) -> Result<(), String> {
         let ctx = if self.name.is_empty() { &self.username } else { &self.name };
         if self.id.is_empty() || !self.id.chars().all(|c| c.is_ascii_alphanumeric()) {
-            return Err(format!("Konto „{ctx}“: ungültige ID"));
+            return Err(trf!("Konto „{ctx}“: ungültige ID", "Account “{ctx}”: invalid ID"));
         }
         if self.name.trim().is_empty() || has_control(&self.name) {
-            return Err(format!("Konto „{ctx}“: ungültiger Name"));
+            return Err(trf!("Konto „{ctx}“: ungültiger Name", "Account “{ctx}”: invalid name"));
         }
         let host_ok = !self.host.is_empty()
             && self.host.len() <= 253
@@ -116,19 +135,19 @@ impl Account {
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-');
         if !host_ok {
-            return Err(format!("Konto „{ctx}“: ungültiger Servername „{}“", self.host));
+            return Err(trf!("Konto „{}“: ungültiger Servername „{}“", "Account “{}”: invalid server name “{}”", ctx, self.host));
         }
         if self.port == 0 {
-            return Err(format!("Konto „{ctx}“: ungültiger Port"));
+            return Err(trf!("Konto „{ctx}“: ungültiger Port", "Account “{ctx}”: invalid port"));
         }
         if self.username.trim().is_empty() || has_control(&self.username) {
-            return Err(format!("Konto „{ctx}“: ungültiger Benutzername"));
+            return Err(trf!("Konto „{ctx}“: ungültiger Benutzername", "Account “{ctx}”: invalid user name"));
         }
         if self.mailbox.trim().is_empty() || has_control(&self.mailbox) {
-            return Err(format!("Konto „{ctx}“: ungültiger Ordnername"));
+            return Err(trf!("Konto „{ctx}“: ungültiger Ordnername", "Account “{ctx}”: invalid folder name"));
         }
         if has_control(&self.open) {
-            return Err(format!("Konto „{ctx}“: ungültiges Öffnen-Ziel"));
+            return Err(trf!("Konto „{ctx}“: ungültiges Öffnen-Ziel", "Account “{ctx}”: invalid open target"));
         }
         Ok(())
     }
@@ -152,7 +171,7 @@ mod tests {
 
     #[test]
     fn roundtrip() {
-        let cfg = Config { accounts: vec![sample(), sample()] };
+        let cfg = Config { language: Some("en".into()), accounts: vec![sample(), sample()] };
         let text = toml::to_string_pretty(&cfg).unwrap();
         let back: Config = toml::from_str(&text).unwrap();
         assert_eq!(cfg, back);

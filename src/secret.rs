@@ -1,27 +1,33 @@
 //! Passwortspeicher: Windows-Anmeldeinformationsverwaltung (über `keyring`).
 
+use crate::{tr, trf};
+
 const SERVICE: &str = "DrZeroTrace.FlagPost";
 
 fn entry(account_id: &str) -> Result<keyring::Entry, String> {
-    keyring::Entry::new(SERVICE, account_id).map_err(|e| format!("Passwortspeicher: {e}"))
+    keyring::Entry::new(SERVICE, account_id).map_err(|e| trf!("Passwortspeicher: {e}", "Credential store: {e}"))
 }
 
 pub fn get(account_id: &str) -> Result<String, String> {
     entry(account_id)?.get_password().map_err(|e| match e {
-        keyring::Error::NoEntry => "Kein Passwort gespeichert – bitte unter „Konten verwalten“ eintragen".to_owned(),
-        other => format!("Passwortspeicher: {other}"),
+        keyring::Error::NoEntry => tr!(
+            "Kein Passwort gespeichert – bitte unter „Konten verwalten“ eintragen",
+            "No password stored – please enter it under “Manage accounts”"
+        )
+        .to_owned(),
+        other => trf!("Passwortspeicher: {other}", "Credential store: {other}"),
     })
 }
 
 pub fn set(account_id: &str, password: &str) -> Result<(), String> {
     entry(account_id)?
         .set_password(password)
-        .map_err(|e| format!("Passwort konnte nicht gespeichert werden: {e}"))
+        .map_err(|e| trf!("Passwort konnte nicht gespeichert werden: {e}", "Could not save password: {e}"))
 }
 
 pub fn delete(account_id: &str) -> Result<(), String> {
     match entry(account_id)?.delete_credential() {
         Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-        Err(e) => Err(format!("Passwort konnte nicht gelöscht werden: {e}")),
+        Err(e) => Err(trf!("Passwort konnte nicht gelöscht werden: {e}", "Could not delete password: {e}")),
     }
 }

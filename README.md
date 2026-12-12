@@ -42,6 +42,7 @@ Most mail clients are heavy, noisy or want to live in the foreground. FlagPost d
 - **One-click inbox** — left-click opens your webmail or mail client and resets the flag.
 - **Tiny footprint** — native Rust binary, no runtime, no Electron, a few MB of RAM.
 - **Autostart** — optional, per user, no admin rights required.
+- **English & German** — pick your language on first launch, switch anytime from the menu.
 
 ## Installation
 
@@ -49,7 +50,7 @@ Most mail clients are heavy, noisy or want to live in the foreground. FlagPost d
 
 1. Go to **[Releases](https://github.com/DrZeroTrace/FlagPost/releases/latest)** and download `FlagPost.exe`.
 2. Put it anywhere you like, e.g. `C:\Tools\FlagPost\`.
-3. Double-click `FlagPost.exe`. A grey flag appears in the notification area.
+3. Double-click `FlagPost.exe` and pick your language. A flag appears in the notification area.
 
 No installer, no admin rights, no dependencies — it's a single portable file.
 
@@ -90,9 +91,21 @@ No installer, no admin rights, no dependencies — it's a single portable file.
 > **Windows 11 tip:** new tray icons start hidden behind the `^` overflow arrow. To keep the flag visible, go to
 > *Settings → Personalization → Taskbar → Other system tray icons* and switch **FlagPost** on.
 
+## First launch
+
+On the first start FlagPost asks for your language — just click a flag. **Start with Windows** is pre-selected, so FlagPost will be there after every reboot.
+
+<p align="center">
+  <img src="docs/language-picker.png" alt="Language selection on first launch" width="560">
+</p>
+
+You can change both later: right-click the flag → **Sprache / Language** or **Start with Windows**.
+
+> Autostart points to where `FlagPost.exe` lives. Put it in a permanent folder (e.g. `C:\Tools\FlagPost\`) before the first launch.
+
 ## Setting up accounts
 
-1. Right-click the flag → **Konten verwalten …** (*Manage accounts*)
+1. Right-click the flag → **Manage accounts …**
 2. Press **N** to add an account and enter your e-mail address.
 3. FlagPost detects your provider and shows the server settings — press **Enter** to accept.
 4. Enter your password. The connection is tested immediately.
@@ -100,14 +113,14 @@ No installer, no admin rights, no dependencies — it's a single portable file.
 Repeat for as many accounts as you like.
 
 ```text
-E-Mail-Adresse: jane@gmx.de
-Suche Servereinstellungen … fertig.
+E-mail address: jane@gmx.de
+Looking up server settings … done.
 
-  Erkannt: GMX
-  Posteingang (IMAP):  imap.gmx.net:993  SSL/TLS
-  Webmail:             https://www.gmx.net
+  Detected: GMX
+  Incoming (IMAP):    imap.gmx.net:993  SSL/TLS
+  Webmail:            https://www.gmx.net
 
-Einstellungen übernehmen? (J/n):
+Use these settings? (Y/n):
 ```
 
 ### Provider notes
@@ -127,9 +140,10 @@ Einstellungen übernehmen? (J/n):
 | **Left-click** the flag | Opens the inbox of every account with new mail and resets the flag |
 | **Right-click** the flag | Per-account overview with counts |
 | Click an account in the menu | Opens that account's inbox |
-| **Alle als gesehen markieren** (*Mark all as seen*) | Resets the flag without opening anything |
-| **Jetzt prüfen** (*Check now*) | Checks all accounts immediately |
-| **Mit Windows starten** (*Start with Windows*) | Toggles autostart |
+| **Mark all as seen** | Resets the flag without opening anything |
+| **Check now** | Checks all accounts immediately |
+| **Start with Windows** | Toggles autostart |
+| **Sprache / Language** | Switch between English and German |
 
 ### How often does it check?
 
@@ -153,7 +167,7 @@ FlagPost only ever talks to the IMAP servers you configure and to your DNS resol
 
 ## Uninstall
 
-1. Right-click the flag → uncheck **Mit Windows starten** (*Start with Windows*) → **Beenden** (*Quit*).
+1. Right-click the flag → uncheck **Start with Windows** → **Quit**.
 2. Delete `FlagPost.exe` (or the whole project folder).
 3. Optional cleanup:
    - delete the folder `%APPDATA%\Dr.ZeroTrace\FlagPost`
@@ -161,7 +175,7 @@ FlagPost only ever talks to the IMAP servers you configure and to your DNS resol
 
 ## Language
 
-The user interface is currently in **German** — menu items are listed with their English meaning throughout this README. An English UI is planned.
+FlagPost speaks **English** and **German**. The choice is stored in `config.toml` and can be changed anytime via **Sprache / Language** in the tray menu.
 
 ## License
 

@@ -1,6 +1,6 @@
 [package]
 name = "flagpost"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2021"
 authors = ["Dr.ZeroTrace"]
 description = "Zeigt neue E-Mails als rote Fahne im Infobereich der Taskleiste an"
@@ -23,6 +23,8 @@ serde = { version = "1", features = ["derive"] }
 toml = "1"
 rpassword = "7"
 hickory-resolver = "0.26"
+softbuffer = "0.4"
+ab_glyph = "0.2"
 keyring = { version = "3", features = ["windows-native", "linux-native"] }
 
 windows-sys = { version = "0.101", features = [

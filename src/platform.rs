@@ -58,7 +58,10 @@ mod imp {
 
     pub fn open_target(target: &str) -> Result<(), String> {
         if !super::is_safe_open_target(target) {
-            return Err(format!("„{target}“ ist kein gültiger Link und keine vorhandene Datei"));
+            return Err(crate::trf!(
+                "„{target}“ ist kein gültiger Link und keine vorhandene Datei",
+                "“{target}” is neither a valid link nor an existing file"
+            ));
         }
         let verb = wide("open");
         let file = wide(target.trim());
@@ -66,7 +69,12 @@ mod imp {
         if res as isize > 32 {
             Ok(())
         } else {
-            Err(format!("„{target}“ konnte nicht geöffnet werden (Code {})", res as isize))
+            Err(crate::trf!(
+                "„{}“ konnte nicht geöffnet werden (Code {})",
+                "Could not open “{}” (code {})",
+                target,
+                res as isize
+            ))
         }
     }
 
@@ -123,7 +131,10 @@ mod imp {
         if rc == ERROR_SUCCESS {
             Ok(())
         } else {
-            Err(format!("Autostart konnte nicht geändert werden (Code {rc})"))
+            Err(crate::trf!(
+                "Autostart konnte nicht geändert werden (Code {rc})",
+                "Could not change autostart (code {rc})"
+            ))
         }
     }
 
@@ -149,7 +160,10 @@ mod imp {
 
     pub fn open_target(target: &str) -> Result<(), String> {
         if !super::is_safe_open_target(target) {
-            return Err(format!("„{target}“ ist kein gültiger Link und keine vorhandene Datei"));
+            return Err(crate::trf!(
+                "„{target}“ ist kein gültiger Link und keine vorhandene Datei",
+                "“{target}” is neither a valid link nor an existing file"
+            ));
         }
         std::process::Command::new("xdg-open")
             .arg(target.trim())
@@ -163,7 +177,7 @@ mod imp {
     }
 
     pub fn set_autostart(_enable: bool) -> Result<(), String> {
-        Err("Autostart wird nur unter Windows unterstützt".into())
+        Err(crate::tr!("Autostart wird nur unter Windows unterstützt", "Autostart is only supported on Windows").into())
     }
 
     pub fn error_box(text: &str) {
