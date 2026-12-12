@@ -1,0 +1,176 @@
+//! Windows-spezifische Helfer: Einzelinstanz, Öffnen von Zielen, Autostart, Meldungen.
+
+pub const APP_NAME: &str = "FlagPost";
+
+/// Öffnen-Ziel prüfen: nur Web-/Mail-Links oder eine vorhandene Datei.
+pub fn is_safe_open_target(target: &str) -> bool {
+    let t = target.trim();
+    let lower = t.to_ascii_lowercase();
+    if lower.starts_with("https://") || lower.starts_with("http://") || lower.starts_with("mailto:") {
+        return !t.chars().any(|c| c.is_whitespace() || c.is_control());
+    }
+    std::path::Path::new(t).is_file()
+}
+
+#[cfg(any(windows, mf_win_check))]
+mod imp {
+    use super::APP_NAME;
+    use std::ffi::c_void;
+    use std::ptr::{null, null_mut};
+    use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, ERROR_SUCCESS, HANDLE};
+    use windows_sys::Win32::System::Console::AllocConsole;
+    use windows_sys::Win32::System::Registry::{
+        RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ,
+    };
+    use windows_sys::Win32::System::Threading::CreateMutexW;
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK, SW_SHOWNORMAL};
+
+    const RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+    const RUN_VALUE: &str = "Dr.ZeroTrace FlagPost";
+
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    pub struct InstanceGuard(HANDLE);
+
+    impl Drop for InstanceGuard {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                unsafe { CloseHandle(self.0) };
+            }
+        }
+    }
+
+    /// `None`, wenn bereits eine Instanz läuft.
+    pub fn single_instance() -> Option<InstanceGuard> {
+        let name = wide("Local\\DrZeroTrace.FlagPost");
+        let handle = unsafe { CreateMutexW(null(), 0, name.as_ptr()) };
+        let already = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
+        let guard = InstanceGuard(handle);
+        if already {
+            None
+        } else {
+            Some(guard)
+        }
+    }
+
+    pub fn open_target(target: &str) -> Result<(), String> {
+        if !super::is_safe_open_target(target) {
+            return Err(format!("„{target}“ ist kein gültiger Link und keine vorhandene Datei"));
+        }
+        let verb = wide("open");
+        let file = wide(target.trim());
+        let res = unsafe { ShellExecuteW(null_mut(), verb.as_ptr(), file.as_ptr(), null(), null(), SW_SHOWNORMAL) };
+        if res as isize > 32 {
+            Ok(())
+        } else {
+            Err(format!("„{target}“ konnte nicht geöffnet werden (Code {})", res as isize))
+        }
+    }
+
+    fn autostart_command() -> Result<String, String> {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        Ok(format!("\"{}\"", exe.display()))
+    }
+
+    pub fn autostart_enabled() -> bool {
+        let Ok(expected) = autostart_command() else { return false };
+        let key = wide(RUN_KEY);
+        let value = wide(RUN_VALUE);
+        let mut buf = vec![0u16; 1024];
+        let mut size = (buf.len() * 2) as u32;
+        let rc = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                key.as_ptr(),
+                value.as_ptr(),
+                RRF_RT_REG_SZ,
+                null_mut(),
+                buf.as_mut_ptr() as *mut c_void,
+                &mut size,
+            )
+        };
+        if rc != ERROR_SUCCESS {
+            return false;
+        }
+        let len = (size as usize / 2).saturating_sub(1).min(buf.len());
+        String::from_utf16_lossy(&buf[..len]).eq_ignore_ascii_case(&expected)
+    }
+
+    pub fn set_autostart(enable: bool) -> Result<(), String> {
+        let key = wide(RUN_KEY);
+        let value = wide(RUN_VALUE);
+        let rc = if enable {
+            let data = wide(&autostart_command()?);
+            unsafe {
+                RegSetKeyValueW(
+                    HKEY_CURRENT_USER,
+                    key.as_ptr(),
+                    value.as_ptr(),
+                    REG_SZ,
+                    data.as_ptr() as *const c_void,
+                    (data.len() * 2) as u32,
+                )
+            }
+        } else {
+            match unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), value.as_ptr()) } {
+                2 => ERROR_SUCCESS, // ERROR_FILE_NOT_FOUND: war ohnehin nicht gesetzt
+                rc => rc,
+            }
+        };
+        if rc == ERROR_SUCCESS {
+            Ok(())
+        } else {
+            Err(format!("Autostart konnte nicht geändert werden (Code {rc})"))
+        }
+    }
+
+    pub fn error_box(text: &str) {
+        let caption = wide(APP_NAME);
+        let body = wide(text);
+        unsafe { MessageBoxW(null_mut(), body.as_ptr(), caption.as_ptr(), MB_OK | MB_ICONERROR) };
+    }
+
+    /// Für die Kontoeinrichtung: eigenes Konsolenfenster öffnen.
+    pub fn open_console() {
+        unsafe { AllocConsole() };
+    }
+}
+
+#[cfg(not(any(windows, mf_win_check)))]
+mod imp {
+    pub struct InstanceGuard;
+
+    pub fn single_instance() -> Option<InstanceGuard> {
+        Some(InstanceGuard)
+    }
+
+    pub fn open_target(target: &str) -> Result<(), String> {
+        if !super::is_safe_open_target(target) {
+            return Err(format!("„{target}“ ist kein gültiger Link und keine vorhandene Datei"));
+        }
+        std::process::Command::new("xdg-open")
+            .arg(target.trim())
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
+    pub fn autostart_enabled() -> bool {
+        false
+    }
+
+    pub fn set_autostart(_enable: bool) -> Result<(), String> {
+        Err("Autostart wird nur unter Windows unterstützt".into())
+    }
+
+    pub fn error_box(text: &str) {
+        eprintln!("{}: {text}", super::APP_NAME);
+    }
+
+    pub fn open_console() {}
+}
+
+pub use imp::*;

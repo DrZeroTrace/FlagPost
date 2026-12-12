@@ -1,0 +1,170 @@
+<p align="center">
+  <img src="assets/flagpost-256.png" alt="FlagPost" width="128">
+</p>
+
+<h1 align="center">FlagPost</h1>
+
+<p align="center">
+  <b>A flag in your taskbar the moment new mail lands.</b><br>
+  Lightweight Windows tray notifier for any number of IMAP accounts.
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6" alt="Platform: Windows 10 | 11">
+  <img src="https://img.shields.io/badge/built%20with-Rust-DEA584" alt="Built with Rust">
+  <img src="https://img.shields.io/badge/license-MIT-00F5A0" alt="License: MIT">
+</p>
+
+<p align="center">
+  <img src="docs/preview.png" alt="FlagPost preview" width="820">
+</p>
+
+---
+
+## Why FlagPost?
+
+Most mail clients are heavy, noisy or want to live in the foreground. FlagPost does one job and does it well: it sits in the notification area and tells you, at a glance, whether there is new mail — across **all** of your accounts.
+
+| Flag | Meaning |
+|---|---|
+| 🟩 green | All good — accounts connected, no new mail |
+| 🟥 red | New mail in at least one account |
+| ⬜ grey, faded | Offline or no account set up yet |
+
+## Features
+
+- **Multiple accounts** — GMX, WEB.DE, IONOS, Gmail, Telekom, Yahoo, iCloud, Posteo, your own domain … all at once.
+- **Instant push via IMAP IDLE** — the server tells FlagPost about new mail within seconds. No constant polling.
+- **Auto-configuration** — type your e-mail address and FlagPost fills in server, port and webmail for 20+ providers. Custom domains are detected through their DNS MX record (IONOS, STRATO, Google Workspace, ALL-INKL, netcup …).
+- **Secure by design**
+  - TLS-only connections (port 993) — plaintext IMAP is never used
+  - Passwords stored in the **Windows Credential Manager**, never in a file
+  - No telemetry, no tracking, no cloud
+  - Read-only: FlagPost never changes, moves or deletes your mail
+- **One-click inbox** — left-click opens your webmail or mail client and resets the flag.
+- **Tiny footprint** — native Rust binary, no runtime, no Electron, a few MB of RAM.
+- **Autostart** — optional, per user, no admin rights required.
+
+## Installation
+
+### Option A — Download (recommended)
+
+1. Go to **[Releases](https://github.com/DrZeroTrace/FlagPost/releases/latest)** and download `FlagPost.exe`.
+2. Put it anywhere you like, e.g. `C:\Tools\FlagPost\`.
+3. Double-click `FlagPost.exe`. A grey flag appears in the notification area.
+
+No installer, no admin rights, no dependencies — it's a single portable file.
+
+> **SmartScreen:** FlagPost is not code-signed yet, so Windows may show *"Windows protected your PC"* on first launch.
+> Click **More info → Run anyway**. If you prefer, build it yourself from source (Option B) — it's the same code.
+
+### Option B — Build from source
+
+**Requirements:** Windows 10/11 (64-bit), [Rust](https://rustup.rs), Microsoft C++ Build Tools.
+
+1. Install the tools once (PowerShell):
+
+   ```powershell
+   winget install --id Rustlang.Rustup -e
+   winget install --id Microsoft.VisualStudio.2022.BuildTools -e --override "--passive --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+   winget install --id Git.Git -e
+   ```
+
+   Close and reopen PowerShell afterwards so the new tools are on your `PATH`.
+
+2. Get the source:
+
+   ```powershell
+   git clone https://github.com/DrZeroTrace/FlagPost.git
+   cd FlagPost
+   ```
+
+   Or click **Code → Download ZIP** on this page and extract it.
+
+3. Build — double-click **`build.bat`**, or run:
+
+   ```powershell
+   cargo build --release
+   ```
+
+   The first build downloads dependencies and takes a few minutes. Afterwards **`FlagPost.exe`** is in the project folder.
+
+> **Windows 11 tip:** new tray icons start hidden behind the `^` overflow arrow. To keep the flag visible, go to
+> *Settings → Personalization → Taskbar → Other system tray icons* and switch **FlagPost** on.
+
+## Setting up accounts
+
+1. Right-click the flag → **Konten verwalten …** (*Manage accounts*)
+2. Press **N** to add an account and enter your e-mail address.
+3. FlagPost detects your provider and shows the server settings — press **Enter** to accept.
+4. Enter your password. The connection is tested immediately.
+
+Repeat for as many accounts as you like.
+
+```text
+E-Mail-Adresse: jane@gmx.de
+Suche Servereinstellungen … fertig.
+
+  Erkannt: GMX
+  Posteingang (IMAP):  imap.gmx.net:993  SSL/TLS
+  Webmail:             https://www.gmx.net
+
+Einstellungen übernehmen? (J/n):
+```
+
+### Provider notes
+
+| Provider | What you need |
+|---|---|
+| **GMX, WEB.DE, freenet** | Enable IMAP once in the webmail settings (*POP3/IMAP access*). |
+| **Gmail, Yahoo, iCloud, AOL** | Create an **app password** in your account's security settings. |
+| **Telekom (T-Online)** | Use the *password for e-mail programs*, not your login password. |
+| **Outlook.com, Hotmail, Microsoft 365** | ❌ Not supported — Microsoft only allows OAuth2 sign-in for IMAP. |
+| **Proton Mail** | ❌ Not supported — IMAP is only available through Proton Mail Bridge. |
+
+## Usage
+
+| Action | Result |
+|---|---|
+| **Left-click** the flag | Opens the inbox of every account with new mail and resets the flag |
+| **Right-click** the flag | Per-account overview with counts |
+| Click an account in the menu | Opens that account's inbox |
+| **Alle als gesehen markieren** (*Mark all as seen*) | Resets the flag without opening anything |
+| **Jetzt prüfen** (*Check now*) | Checks all accounts immediately |
+| **Mit Windows starten** (*Start with Windows*) | Toggles autostart |
+
+### How often does it check?
+
+| Situation | Behavior |
+|---|---|
+| Server supports IDLE (almost all do) | Notified within seconds of arrival |
+| IDLE connection refresh | Every 25 minutes |
+| Server without IDLE | Checks every 60 seconds |
+| Connection lost | Retries after 5 s, backing off up to 5 min |
+| Wrong password | No automatic retry — protects your account from lockout |
+
+## Files & privacy
+
+| What | Where |
+|---|---|
+| Account list (no passwords) | `%APPDATA%\Dr.ZeroTrace\FlagPost\config.toml` |
+| Passwords | Windows Credential Manager → *Windows Credentials* → entries named `DrZeroTrace.FlagPost` |
+| Autostart entry | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` → `Dr.ZeroTrace FlagPost` |
+
+FlagPost only ever talks to the IMAP servers you configure and to your DNS resolver (for provider detection). Nothing else.
+
+## Uninstall
+
+1. Right-click the flag → uncheck **Mit Windows starten** (*Start with Windows*) → **Beenden** (*Quit*).
+2. Delete `FlagPost.exe` (or the whole project folder).
+3. Optional cleanup:
+   - delete the folder `%APPDATA%\Dr.ZeroTrace\FlagPost`
+   - remove the `DrZeroTrace.FlagPost` entries from the Windows Credential Manager
+
+## Language
+
+The user interface is currently in **German** — menu items are listed with their English meaning throughout this README. An English UI is planned.
+
+## License
+
+[MIT](LICENSE) © 2026 Dr.ZeroTrace

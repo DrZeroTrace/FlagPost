@@ -1,0 +1,40 @@
+@echo off
+setlocal
+chcp 65001 >nul
+cd /d "%~dp0"
+title FlagPost - Build
+
+where cargo >nul 2>nul
+if errorlevel 1 goto :no_cargo
+
+echo.
+echo  FlagPost wird gebaut ... beim ersten Mal dauert das einige Minuten.
+echo.
+cargo build --release
+if errorlevel 1 goto :failed
+
+copy /y "target\release\FlagPost.exe" "%~dp0FlagPost.exe" >nul
+if errorlevel 1 goto :failed
+
+echo.
+echo  Fertig: %~dp0FlagPost.exe
+echo  Doppelklick auf FlagPost.exe startet das Programm.
+echo.
+pause
+exit /b 0
+
+:no_cargo
+echo.
+echo  [Fehler] Rust wurde nicht gefunden.
+echo  Installieren mit:  winget install --id Rustlang.Rustup -e
+echo  Danach dieses Fenster schliessen und build.bat erneut starten.
+echo.
+pause
+exit /b 1
+
+:failed
+echo.
+echo  [Fehler] Der Build ist fehlgeschlagen - siehe Meldungen oben.
+echo.
+pause
+exit /b 1
