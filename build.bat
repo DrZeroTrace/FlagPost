@@ -21,7 +21,7 @@ cargo build --release
 if errorlevel 1 goto :failed
 
 copy /y "target\release\FlagPost.exe" "%~dp0FlagPost.exe" >nul
-if errorlevel 1 goto :failed
+if errorlevel 1 goto :locked
 
 echo.
 echo  Fertig: %~dp0FlagPost.exe
@@ -35,6 +35,15 @@ echo.
 echo  [Fehler] Rust wurde nicht gefunden.
 echo  Installieren mit:  winget install --id Rustlang.Rustup -e
 echo  Danach dieses Fenster schliessen und build.bat erneut starten.
+echo.
+pause
+exit /b 1
+
+:locked
+echo.
+echo  [Hinweis] FlagPost.exe laeuft noch und kann nicht ersetzt werden.
+echo  Rechtsklick auf die Fahne - Beenden, dann build.bat erneut starten.
+echo  Die neue Version liegt bereits unter target\release\FlagPost.exe
 echo.
 pause
 exit /b 1
