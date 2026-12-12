@@ -1,8 +1,6 @@
 <p align="center">
-  <img src="assets/flagpost-256.png" alt="FlagPost" width="128">
+  <img src="docs/banner.png" alt="FlagPost — multi-account mail notifier for Windows, written in Rust" width="100%">
 </p>
-
-<h1 align="center">FlagPost</h1>
 
 <p align="center">
   <b>A flag in your taskbar the moment new mail lands.</b><br>
