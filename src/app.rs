@@ -43,6 +43,8 @@ pub fn run() -> Result<(), String> {
         let _ = p.send_event(UserEvent::Menu(e));
     })));
 
+    platform::follow_system_menu_theme();
+
     let mut app = App { proxy, tray: None, picker: None };
     event_loop.run_app(&mut app).map_err(|e| trf!("Ereignisschleife: {e}", "Event loop: {e}"))
 }
@@ -530,7 +532,8 @@ impl TrayApp {
                 button_state: MouseButtonState::Up,
                 ..
             }) => self.on_left_click(),
-            UserEvent::Tray(_) => {}
+            // Vor dem Öffnen des Menüs: hell/dunkel neu prüfen, falls das System umgestellt wurde.
+            UserEvent::Tray(_) => platform::refresh_menu_theme(),
             UserEvent::Menu(e) => return self.on_menu(e.id),
             UserEvent::Mail(e) => self.on_mail_event(e),
             UserEvent::SetupClosed => {

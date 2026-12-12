@@ -25,6 +25,7 @@ mod imp {
     use windows_sys::Win32::System::Registry::{
         RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ,
     };
+    use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32};
     use windows_sys::Win32::System::Threading::CreateMutexW;
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK, SW_SHOWNORMAL};
@@ -147,6 +148,44 @@ mod imp {
         unsafe { MessageBoxW(null_mut(), body.as_ptr(), caption.as_ptr(), MB_OK | MB_ICONERROR) };
     }
 
+    /// Lädt uxtheme.dll ausschließlich aus System32 – schützt vor untergeschobenen DLLs.
+    unsafe fn uxtheme_ordinal(ordinal: usize) -> windows_sys::Win32::Foundation::FARPROC {
+        let dll = wide("uxtheme.dll");
+        let module = LoadLibraryExW(dll.as_ptr(), null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if module.is_null() {
+            return None;
+        }
+        GetProcAddress(module, ordinal as *const u8)
+    }
+
+    /// Rechtsklick-Menüs folgen dem Windows-Design (hell/dunkel).
+    ///
+    /// Windows bietet dafür keine offizielle Funktion; Explorer, Notepad++ & Co. nutzen
+    /// `SetPreferredAppMode` (uxtheme.dll, Ordinal 135) und `FlushMenuThemes` (Ordinal 136),
+    /// verfügbar ab Windows 10 1903. Fehlen sie, bleibt das Menü einfach hell.
+    pub fn follow_system_menu_theme() {
+        type SetPreferredAppMode = unsafe extern "system" fn(i32) -> i32;
+        const ALLOW_DARK: i32 = 1; // folgt der Systemeinstellung
+        unsafe {
+            if let Some(f) = uxtheme_ordinal(135) {
+                let set_mode: SetPreferredAppMode = std::mem::transmute(f);
+                set_mode(ALLOW_DARK);
+            }
+        }
+        refresh_menu_theme();
+    }
+
+    /// Menü-Designs neu einlesen (nach einem Wechsel zwischen hell und dunkel).
+    pub fn refresh_menu_theme() {
+        type FlushMenuThemes = unsafe extern "system" fn();
+        unsafe {
+            if let Some(f) = uxtheme_ordinal(136) {
+                let flush: FlushMenuThemes = std::mem::transmute(f);
+                flush();
+            }
+        }
+    }
+
     /// Für die Kontoeinrichtung: eigenes Konsolenfenster öffnen, UTF-8 und
     /// ANSI-Steuerzeichen (Bildschirm löschen) einschalten.
     pub fn open_console() {
@@ -201,6 +240,10 @@ mod imp {
     }
 
     pub fn open_console() {}
+
+    pub fn follow_system_menu_theme() {}
+
+    pub fn refresh_menu_theme() {}
 }
 
 pub use imp::*;
