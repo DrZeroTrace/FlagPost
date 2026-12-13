@@ -28,13 +28,29 @@ pub struct Account {
     pub open: String,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Config {
     /// Oberflächensprache („de“ oder „en“). Fehlt sie, fragt FlagPost beim Start.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
+    /// Windows-Benachrichtigung bei neuer Mail (Absender und Betreff).
+    #[serde(default = "yes")]
+    pub notifications: bool,
+    /// Hinweiston bei neuer Mail.
+    #[serde(default = "yes")]
+    pub sound: bool,
     #[serde(default, rename = "account")]
     pub accounts: Vec<Account>,
+}
+
+impl Default for Config {
+    fn default() -> Config {
+        Config { language: None, notifications: true, sound: true, accounts: Vec::new() }
+    }
+}
+
+fn yes() -> bool {
+    true
 }
 
 impl Config {
@@ -79,12 +95,21 @@ pub fn load() -> Result<Config, String> {
     Ok(cfg)
 }
 
-/// Speichert nur die Sprache und lässt die Konten unverändert.
+/// Ändert einzelne Einstellungen und lässt den Rest unverändert.
 /// Ist die vorhandene Datei fehlerhaft, wird sie nicht überschrieben.
-pub fn save_language(lang: Lang) -> Result<(), String> {
+pub fn update(change: impl FnOnce(&mut Config)) -> Result<(), String> {
     let mut cfg = load()?;
-    cfg.language = Some(lang.code().to_owned());
+    change(&mut cfg);
     save(&cfg)
+}
+
+pub fn save_language(lang: Lang) -> Result<(), String> {
+    update(|c| c.language = Some(lang.code().to_owned()))
+}
+
+/// Änderungszeitpunkt der Konfigurationsdatei (für das automatische Neuladen).
+pub fn modified() -> Option<std::time::SystemTime> {
+    fs::metadata(path()).and_then(|m| m.modified()).ok()
 }
 
 /// Speichert atomar (erst temporäre Datei, dann umbenennen).
@@ -171,10 +196,13 @@ mod tests {
 
     #[test]
     fn roundtrip() {
-        let cfg = Config { language: Some("en".into()), accounts: vec![sample(), sample()] };
+        let cfg = Config { language: Some("en".into()), accounts: vec![sample(), sample()], ..Config::default() };
         let text = toml::to_string_pretty(&cfg).unwrap();
         let back: Config = toml::from_str(&text).unwrap();
         assert_eq!(cfg, back);
+        // ältere Dateien ohne die neuen Schalter: beide standardmäßig an
+        let old: Config = toml::from_str("language = \"de\"").unwrap();
+        assert!(old.notifications && old.sound);
         assert_ne!(cfg.accounts[0].id, cfg.accounts[1].id);
     }
 

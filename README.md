@@ -39,6 +39,8 @@ Most mail clients are heavy, noisy or want to live in the foreground. FlagPost d
   - Passwords stored in the **Windows Credential Manager**, never in a file
   - No telemetry, no tracking, no cloud
   - Read-only: FlagPost never changes, moves or deletes your mail
+- **Desktop notifications** — sender and subject the moment a message arrives; click to open the inbox.
+- **Sound on new mail** — uses the Windows “new mail” sound; can be switched off.
 - **One-click inbox** — left-click opens your webmail or mail client and resets the flag.
 - **Tiny footprint** — native Rust binary, no runtime, no Electron, a few MB of RAM.
 - **Autostart** — optional, per user, no admin rights required.
@@ -105,23 +107,17 @@ You can change both later: right-click the flag → **Sprache / Language** or **
 
 ## Setting up accounts
 
-1. Right-click the flag → **Manage accounts …**
-2. Press **N** to add an account and enter your e-mail address.
-3. FlagPost detects your provider and shows the server settings — press **Enter** to accept.
-4. Enter your password. The connection is tested immediately.
+Right-click the flag → **Manage accounts …**
 
-Repeat for as many accounts as you like.
+<p align="center">
+  <img src="docs/accounts.png" alt="Account manager" width="680">
+</p>
 
-```text
-E-mail address: jane@gmx.de
-Looking up server settings … done.
+1. Click **+ Add account** and type your e-mail address — FlagPost detects the provider and fills in the server settings.
+2. If your provider needs an app password, the yellow box links straight to the right page.
+3. Enter the password and click **Save**. The connection is tested first; the flag updates within seconds.
 
-  Detected: GMX
-  Incoming (IMAP):    imap.gmx.net:993  SSL/TLS
-  Webmail:            https://www.gmx.net
-
-Use these settings? (Y/n):
-```
+Server, port, folder and the page opened on click can be changed under **Advanced**.
 
 ### Provider notes
 
@@ -147,6 +143,8 @@ Use these settings? (Y/n):
 | **Mark all as seen** | Resets the flag without opening anything |
 | **Check now** | Checks all accounts immediately |
 | **Start with Windows** | Toggles autostart |
+| **Notifications** | Desktop notification with sender and subject |
+| **Sound on new mail** | Plays the Windows “new mail” sound |
 | **Sprache / Language** | Switch between English and German |
 
 ### How often does it check?
@@ -166,6 +164,7 @@ Use these settings? (Y/n):
 | Account list (no passwords) | `%APPDATA%\Dr.ZeroTrace\FlagPost\config.toml` |
 | Passwords | Windows Credential Manager → *Windows Credentials* → entries named `DrZeroTrace.FlagPost` |
 | Autostart entry | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` → `Dr.ZeroTrace FlagPost` |
+| Notification registration | `HKCU\Software\Classes\AppUserModelId\DrZeroTrace.FlagPost` and `%LOCALAPPDATA%\Dr.ZeroTrace\FlagPost\flagpost.png` |
 
 FlagPost only ever talks to the IMAP servers you configure and to your DNS resolver (for provider detection). Nothing else.
 
@@ -176,6 +175,7 @@ FlagPost only ever talks to the IMAP servers you configure and to your DNS resol
 3. Optional cleanup:
    - delete the folder `%APPDATA%\Dr.ZeroTrace\FlagPost`
    - remove the `DrZeroTrace.FlagPost` entries from the Windows Credential Manager
+   - delete `%LOCALAPPDATA%\Dr.ZeroTrace\FlagPost` and the registry key `HKCU\Software\Classes\AppUserModelId\DrZeroTrace.FlagPost`
 
 ## Language
 

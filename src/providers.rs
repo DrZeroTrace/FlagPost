@@ -30,6 +30,8 @@ pub struct Provider {
     pub login: Login,
     note: &'static str,
     note_en: &'static str,
+    /// Seite, auf der man das nötige App-Passwort bzw. die IMAP-Freigabe einstellt.
+    pub help_url: &'static str,
 }
 
 impl Provider {
@@ -65,6 +67,7 @@ pub static PROVIDERS: &[Provider] = &[
         login: Login::Password,
         note: "IMAP muss einmalig freigeschaltet werden: GMX → Einstellungen → POP3/IMAP Abruf → „POP3 und IMAP Zugriff erlauben“.",
         note_en: "IMAP must be enabled once: GMX → Settings → POP3/IMAP → “Allow POP3 and IMAP access”.",
+        help_url: "https://www.gmx.net/mail/pop3-imap/",
     },
     Provider {
         name: "GMX (international)",
@@ -76,6 +79,7 @@ pub static PROVIDERS: &[Provider] = &[
         login: Login::Password,
         note: "IMAP muss in den GMX-Einstellungen unter „POP3 & IMAP“ freigeschaltet werden.",
         note_en: "IMAP must be enabled in the GMX settings under “POP3 & IMAP”.",
+        help_url: "https://www.gmx.com",
     },
     Provider {
         name: "WEB.DE",
@@ -87,6 +91,7 @@ pub static PROVIDERS: &[Provider] = &[
         login: Login::Password,
         note: "IMAP muss einmalig freigeschaltet werden: WEB.DE → Einstellungen → POP3/IMAP Abruf.",
         note_en: "IMAP must be enabled once: WEB.DE → Settings → POP3/IMAP.",
+        help_url: "https://web.de/email/",
     },
     Provider {
         name: "IONOS",
@@ -98,6 +103,7 @@ pub static PROVIDERS: &[Provider] = &[
         login: Login::Password,
         note: "",
         note_en: "",
+        help_url: "",
     },
     Provider {
         name: "1&1",
@@ -109,6 +115,7 @@ pub static PROVIDERS: &[Provider] = &[
         login: Login::Password,
         note: "",
         note_en: "",
+        help_url: "",
     },
     Provider {
         name: "Telekom (T-Online)",
@@ -120,6 +127,7 @@ pub static PROVIDERS: &[Provider] = &[
         login: Login::AppPassword,
         note: "Benötigt das „Passwort für E-Mail-Programme“ (E-Mail Center → Einstellungen → Passwörter), nicht das Login-Passwort.",
         note_en: "Requires the “password for e-mail programs” (E-Mail Center → Settings → Passwords), not your login password.",
+        help_url: "https://email.t-online.de",
     },
     Provider {
         name: "Gmail",
@@ -131,6 +139,7 @@ pub static PROVIDERS: &[Provider] = &[
         login: Login::AppPassword,
         note: "Benötigt ein App-Passwort: Google-Konto → Sicherheit → Bestätigung in zwei Schritten → App-Passwörter.",
         note_en: "Requires an app password: Google Account → Security → 2-Step Verification → App passwords.",
+        help_url: "https://myaccount.google.com/apppasswords",
     },
     Provider {
         name: "Outlook.com / Hotmail",
@@ -144,6 +153,7 @@ pub static PROVIDERS: &[Provider] = &[
         login: Login::OAuthOnly,
         note: "Microsoft erlaubt seit September 2024 keine Anmeldung mit Passwort mehr (nur OAuth2). Dieses Konto kann FlagPost derzeit nicht überwachen.",
         note_en: "Since September 2024 Microsoft no longer allows password sign-in (OAuth2 only). FlagPost cannot monitor this account yet.",
+        help_url: "",
     },
     Provider {
         name: "Yahoo Mail",
@@ -155,6 +165,7 @@ pub static PROVIDERS: &[Provider] = &[
         login: Login::AppPassword,
         note: "Benötigt ein App-Passwort: Yahoo-Kontosicherheit → App-Passwort generieren.",
         note_en: "Requires an app password: Yahoo Account Security → Generate app password.",
+        help_url: "https://login.yahoo.com/account/security",
     },
     Provider {
         name: "iCloud",
@@ -166,6 +177,7 @@ pub static PROVIDERS: &[Provider] = &[
         login: Login::AppPassword,
         note: "Benötigt ein app-spezifisches Passwort: account.apple.com → Anmeldung und Sicherheit → App-spezifische Passwörter.",
         note_en: "Requires an app-specific password: account.apple.com → Sign-In and Security → App-Specific Passwords.",
+        help_url: "https://account.apple.com",
     },
     Provider {
         name: "AOL",
@@ -177,6 +189,7 @@ pub static PROVIDERS: &[Provider] = &[
         login: Login::AppPassword,
         note: "Benötigt ein App-Passwort aus den AOL-Kontosicherheitseinstellungen.",
         note_en: "Requires an app password from your AOL account security settings.",
+        help_url: "https://login.aol.com/account/security",
     },
     Provider {
         name: "Vodafone",
@@ -188,6 +201,7 @@ pub static PROVIDERS: &[Provider] = &[
         login: Login::Password,
         note: "Benötigt das E-Mail-/IMAP-Passwort.",
         note_en: "Requires your e-mail/IMAP password.",
+        help_url: "",
     },
     Provider {
         name: "freenet",
@@ -199,6 +213,7 @@ pub static PROVIDERS: &[Provider] = &[
         login: Login::Password,
         note: "Der Zugriff für E-Mail-Programme muss bei freenet einmalig freigeschaltet werden.",
         note_en: "Access for e-mail programs must be enabled once in your freenet account.",
+        help_url: "https://webmail.freenet.de",
     },
     Provider {
         name: "Posteo",
@@ -210,6 +225,7 @@ pub static PROVIDERS: &[Provider] = &[
         login: Login::Password,
         note: "",
         note_en: "",
+        help_url: "",
     },
     Provider {
         name: "mailbox.org",
@@ -221,6 +237,7 @@ pub static PROVIDERS: &[Provider] = &[
         login: Login::Password,
         note: "",
         note_en: "",
+        help_url: "",
     },
     Provider {
         name: "mail.de",
@@ -232,6 +249,7 @@ pub static PROVIDERS: &[Provider] = &[
         login: Login::Password,
         note: "",
         note_en: "",
+        help_url: "",
     },
     Provider {
         name: "o2",
@@ -243,6 +261,7 @@ pub static PROVIDERS: &[Provider] = &[
         login: Login::Password,
         note: "",
         note_en: "",
+        help_url: "",
     },
     Provider {
         name: "STRATO",
@@ -254,6 +273,7 @@ pub static PROVIDERS: &[Provider] = &[
         login: Login::Password,
         note: "",
         note_en: "",
+        help_url: "",
     },
     Provider {
         name: "NetCologne",
@@ -265,6 +285,7 @@ pub static PROVIDERS: &[Provider] = &[
         login: Login::Password,
         note: "",
         note_en: "",
+        help_url: "",
     },
     Provider {
         name: "Zoho Mail (EU)",
@@ -276,6 +297,7 @@ pub static PROVIDERS: &[Provider] = &[
         login: Login::AppPassword,
         note: "IMAP muss in den Zoho-Einstellungen aktiviert sein; bei Zwei-Faktor-Anmeldung App-Passwort verwenden.",
         note_en: "IMAP must be enabled in the Zoho settings; with two-factor sign-in, use an app password.",
+        help_url: "https://accounts.zoho.eu",
     },
     Provider {
         name: "Zoho Mail",
@@ -287,6 +309,7 @@ pub static PROVIDERS: &[Provider] = &[
         login: Login::AppPassword,
         note: "IMAP muss in den Zoho-Einstellungen aktiviert sein; bei Zwei-Faktor-Anmeldung App-Passwort verwenden.",
         note_en: "IMAP must be enabled in the Zoho settings; with two-factor sign-in, use an app password.",
+        help_url: "https://accounts.zoho.com",
     },
     Provider {
         name: "Microsoft 365",
@@ -298,6 +321,7 @@ pub static PROVIDERS: &[Provider] = &[
         login: Login::OAuthOnly,
         note: "Microsoft 365 erlaubt keine Anmeldung mit Passwort (nur OAuth2). Dieses Konto kann FlagPost derzeit nicht überwachen.",
         note_en: "Microsoft 365 does not allow password sign-in (OAuth2 only). FlagPost cannot monitor this account yet.",
+        help_url: "",
     },
     Provider {
         name: "Google Workspace",
@@ -309,6 +333,7 @@ pub static PROVIDERS: &[Provider] = &[
         login: Login::AppPassword,
         note: "Benötigt ein App-Passwort (Google-Konto → Sicherheit → App-Passwörter). IMAP muss vom Administrator erlaubt sein.",
         note_en: "Requires an app password (Google Account → Security → App passwords). IMAP must be allowed by your administrator.",
+        help_url: "https://myaccount.google.com/apppasswords",
     },
     Provider {
         name: "Proton Mail",
@@ -320,6 +345,7 @@ pub static PROVIDERS: &[Provider] = &[
         login: Login::OAuthOnly,
         note: "Proton bietet IMAP nur über die lokale „Proton Mail Bridge“ ohne TLS-Zertifikat. Das unterstützt FlagPost derzeit nicht.",
         note_en: "Proton offers IMAP only through the local “Proton Mail Bridge” without a TLS certificate. FlagPost does not support this yet.",
+        help_url: "",
     },
 ];
 

@@ -4,7 +4,7 @@ use crate::i18n::{self, Lang};
 use crate::icon::{self, Look};
 use crate::mail::{self, AccountInfo, AccountState, Command, Event};
 use crate::picker::{Outcome, Picker};
-use crate::{config, platform, tr, trf};
+use crate::{config, notify, platform, tr, trf};
 use std::collections::HashMap;
 use tokio::sync::mpsc::UnboundedSender;
 use tray_icon::menu::{
@@ -25,6 +25,8 @@ pub enum UserEvent {
     Menu(MenuEvent),
     Mail(Event),
     SetupClosed,
+    /// Klick auf eine Benachrichtigung: Posteingang dieses Kontos öffnen.
+    OpenAccount(String),
 }
 
 pub fn run() -> Result<(), String> {
@@ -145,6 +147,8 @@ struct Fixed {
     check: MenuItem,
     manage: MenuItem,
     autostart: CheckMenuItem,
+    notifications: CheckMenuItem,
+    sound: CheckMenuItem,
     language: Submenu,
     lang_de: CheckMenuItem,
     lang_en: CheckMenuItem,
@@ -152,7 +156,7 @@ struct Fixed {
 }
 
 impl Fixed {
-    fn new() -> Fixed {
+    fn new(notifications: bool, sound: bool) -> Fixed {
         let lang_de = CheckMenuItem::new(Lang::De.native_name(), true, i18n::get() == Lang::De, None);
         let lang_en = CheckMenuItem::new(Lang::En.native_name(), true, i18n::get() == Lang::En, None);
         let language = Submenu::new("Sprache / Language", true);
@@ -162,6 +166,8 @@ impl Fixed {
             check: MenuItem::new("", true, None),
             manage: MenuItem::new("", true, None),
             autostart: CheckMenuItem::new("", true, platform::autostart_enabled(), None),
+            notifications: CheckMenuItem::new("", true, notifications, None),
+            sound: CheckMenuItem::new("", true, sound, None),
             language,
             lang_de,
             lang_en,
@@ -177,6 +183,8 @@ impl Fixed {
         self.check.set_text(tr!("Jetzt prüfen", "Check now"));
         self.manage.set_text(tr!("Konten verwalten …", "Manage accounts …"));
         self.autostart.set_text(tr!("Mit Windows starten", "Start with Windows"));
+        self.notifications.set_text(tr!("Benachrichtigungen", "Notifications"));
+        self.sound.set_text(tr!("Ton bei neuer Mail", "Sound on new mail"));
         self.quit.set_text(tr!("Beenden", "Quit"));
         self.lang_de.set_checked(i18n::get() == Lang::De);
         self.lang_en.set_checked(i18n::get() == Lang::En);
@@ -193,6 +201,8 @@ struct TrayApp {
     config_error: Option<String>,
     setup_running: bool,
     current_look: Option<Look>,
+    notifications: bool,
+    sound: bool,
 }
 
 fn menu_icon(look: Look) -> Option<MenuIcon> {
@@ -264,11 +274,15 @@ impl TrayApp {
         let cmds = mail::spawn(move |e| {
             let _ = p.send_event(UserEvent::Mail(e));
         })?;
+        notify::init();
+        let settings = config::load().unwrap_or_default();
         let mut app = TrayApp {
             proxy,
             cmds,
             tray: None,
-            fixed: Fixed::new(),
+            fixed: Fixed::new(settings.notifications, settings.sound),
+            notifications: settings.notifications,
+            sound: settings.sound,
             accounts: Vec::new(),
             by_menu_id: HashMap::new(),
             config_error: None,
@@ -304,6 +318,8 @@ impl TrayApp {
             &PredefinedMenuItem::separator(),
             &self.fixed.manage,
             &self.fixed.autostart,
+            &self.fixed.notifications,
+            &self.fixed.sound,
             &self.fixed.language,
             &PredefinedMenuItem::separator(),
             &self.fixed.quit,
@@ -484,6 +500,17 @@ impl TrayApp {
                     .collect();
                 self.rebuild();
             }
+            Event::NewMail { id, name, count, previews } => {
+                if self.notifications {
+                    let msg = notify::compose(&name, count, &previews);
+                    let proxy = self.proxy.clone();
+                    notify::show(&msg, self.sound, move || {
+                        let _ = proxy.send_event(UserEvent::OpenAccount(id.clone()));
+                    });
+                } else if self.sound {
+                    notify::play_sound();
+                }
+            }
             Event::State { id, state } => {
                 if let Some(row) = self.accounts.iter_mut().find(|r| r.info.id == id) {
                     if row.state != state {
@@ -512,6 +539,18 @@ impl TrayApp {
                 platform::error_box(&e);
             }
             self.fixed.autostart.set_checked(platform::autostart_enabled());
+        } else if id == *self.fixed.notifications.id() {
+            self.notifications = self.fixed.notifications.is_checked();
+            let on = self.notifications;
+            if let Err(e) = config::update(|c| c.notifications = on) {
+                platform::error_box(&e);
+            }
+        } else if id == *self.fixed.sound.id() {
+            self.sound = self.fixed.sound.is_checked();
+            let on = self.sound;
+            if let Err(e) = config::update(|c| c.sound = on) {
+                platform::error_box(&e);
+            }
         } else if id == *self.fixed.lang_de.id() {
             self.switch_language(Lang::De);
         } else if id == *self.fixed.lang_en.id() {
@@ -536,6 +575,11 @@ impl TrayApp {
             UserEvent::Tray(_) => platform::refresh_menu_theme(),
             UserEvent::Menu(e) => return self.on_menu(e.id),
             UserEvent::Mail(e) => self.on_mail_event(e),
+            UserEvent::OpenAccount(id) => {
+                if let Some(idx) = self.accounts.iter().position(|a| a.info.id == id) {
+                    self.open_account(idx);
+                }
+            }
             UserEvent::SetupClosed => {
                 self.setup_running = false;
                 self.send(Command::Reload);

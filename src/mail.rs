@@ -51,7 +51,21 @@ pub enum Event {
     Accounts(Vec<AccountInfo>),
     ConfigError(String),
     State { id: String, state: AccountState },
+    /// Neue Mail ist eingetroffen, während FlagPost läuft.
+    NewMail { id: String, name: String, count: usize, previews: Vec<MailPreview> },
 }
+
+/// Absender und Betreff einer neuen Mail für die Windows-Benachrichtigung.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MailPreview {
+    pub from: String,
+    pub subject: String,
+}
+
+/// Wie viele neue Mails pro Benachrichtigung mit Absender/Betreff gezeigt werden.
+const PREVIEW_MAX: usize = 3;
+/// Wie oft geprüft wird, ob die Kontenliste geändert wurde.
+const CONFIG_WATCH: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Debug)]
 pub enum Command {
@@ -101,9 +115,31 @@ struct Worker {
 
 async fn manager(mut rx: UnboundedReceiver<Command>, notify: Notify) {
     let mut workers: HashMap<String, Worker> = HashMap::new();
-    start_all(&mut workers, &notify);
+    let mut current = start_all(&mut workers, &notify);
+    let mut seen_config = config::modified();
+    let mut watch = tokio::time::interval(CONFIG_WATCH);
+    watch.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
-    while let Some(cmd) = rx.recv().await {
+    loop {
+        let cmd = tokio::select! {
+            cmd = rx.recv() => match cmd {
+                Some(c) => c,
+                None => break,
+            },
+            _ = watch.tick() => {
+                // Konten wurden in der Kontoverwaltung gespeichert → sofort neu laden.
+                // Reine Einstellungen (Sprache, Ton …) unterbrechen keine Verbindung.
+                let now = config::modified();
+                if now == seen_config {
+                    continue;
+                }
+                seen_config = now;
+                match config::load() {
+                    Ok(cfg) if cfg.accounts != current => Command::Reload,
+                    _ => continue,
+                }
+            }
+        };
         match cmd {
             Command::CheckNow => {
                 for w in workers.values() {
@@ -124,7 +160,8 @@ async fn manager(mut rx: UnboundedReceiver<Command>, notify: Notify) {
                 for (_, w) in workers.drain() {
                     w.handle.abort();
                 }
-                start_all(&mut workers, &notify);
+                seen_config = config::modified();
+                current = start_all(&mut workers, &notify);
             }
             Command::Quit => break,
         }
@@ -141,15 +178,17 @@ async fn manager(mut rx: UnboundedReceiver<Command>, notify: Notify) {
     let _ = timeout(Duration::from_secs(3), futures::future::join_all(handles)).await;
 }
 
-fn start_all(workers: &mut HashMap<String, Worker>, notify: &Notify) {
+/// Startet alle Konten und liefert die geladene Kontenliste zurück.
+fn start_all(workers: &mut HashMap<String, Worker>, notify: &Notify) -> Vec<Account> {
     let cfg = match config::load() {
         Ok(c) => c,
         Err(e) => {
             notify(Event::ConfigError(e));
             notify(Event::Accounts(Vec::new()));
-            return;
+            return Vec::new();
         }
     };
+    let loaded = cfg.accounts.clone();
     notify(Event::Accounts(
         cfg.accounts
             .iter()
@@ -162,6 +201,7 @@ fn start_all(workers: &mut HashMap<String, Worker>, notify: &Notify) {
         let handle = tokio::spawn(account_loop(acc, rx, notify.clone()));
         workers.insert(id, Worker { tx, handle });
     }
+    loaded
 }
 
 enum SessionEnd {
@@ -175,14 +215,21 @@ enum SessionError {
 
 async fn account_loop(acc: Account, mut cmds: UnboundedReceiver<AccountCmd>, notify: Notify) {
     let report = |state: AccountState| notify(Event::State { id: acc.id.clone(), state });
+    let announce = |count: usize, previews: Vec<MailPreview>| {
+        notify(Event::NewMail { id: acc.id.clone(), name: acc.name.clone(), count, previews })
+    };
     let mut acknowledged: HashSet<Uid> = HashSet::new();
+    // Bereits bekannte ungelesene Mails – beim ersten Abruf wird nichts gemeldet.
+    let mut known: Option<HashSet<Uid>> = None;
     let mut backoff = BACKOFF_MIN;
 
     loop {
         report(AccountState::Connecting);
 
         let result = match secret::get(&acc.id) {
-            Ok(pw) => run_session(&acc, &pw, &mut cmds, &report, &mut acknowledged).await,
+            Ok(pw) => {
+                run_session(&acc, &pw, &mut cmds, &report, &announce, &mut acknowledged, &mut known).await
+            }
             Err(e) => Err(SessionError::Auth(e)),
         };
 
@@ -293,6 +340,70 @@ async fn connect(acc: &Account, password: &str) -> Result<Session, SessionError>
     }
 }
 
+/// Holt Absender und Betreff der neuesten Mails (höchstens `PREVIEW_MAX`).
+/// `BODY.PEEK`/`ENVELOPE` setzen das „Gelesen“-Flag nicht.
+async fn fetch_previews(session: &mut Session, uids: &[Uid]) -> Result<Vec<MailPreview>, SessionError> {
+    use futures::TryStreamExt;
+    let mut newest: Vec<Uid> = uids.to_vec();
+    newest.sort_unstable_by(|a, b| b.cmp(a));
+    newest.truncate(PREVIEW_MAX);
+    let set = newest.iter().map(|u| u.to_string()).collect::<Vec<_>>().join(",");
+
+    let fetches: Vec<async_imap::types::Fetch> = match timeout(COMMAND_TIMEOUT, async {
+        session.uid_fetch(&set, "ENVELOPE").await?.try_collect().await
+    })
+    .await
+    {
+        Ok(Ok(f)) => f,
+        Ok(Err(e)) => return Err(SessionError::Other(e.to_string())),
+        Err(_) => return Err(SessionError::Other("ENVELOPE timeout".into())),
+    };
+
+    let mut previews: Vec<(Uid, MailPreview)> = fetches
+        .iter()
+        .filter_map(|f| {
+            let env = f.envelope()?;
+            let from = env
+                .from
+                .as_ref()
+                .and_then(|list| list.first())
+                .map(|a| match (&a.name, &a.mailbox, &a.host) {
+                    (Some(name), _, _) if !name.is_empty() => decode_header(name),
+                    (_, Some(m), Some(h)) => format!("{}@{}", String::from_utf8_lossy(m), String::from_utf8_lossy(h)),
+                    _ => String::new(),
+                })
+                .unwrap_or_default();
+            let subject = env.subject.as_ref().map(|s| decode_header(s)).unwrap_or_default();
+            Some((f.uid.unwrap_or(0), MailPreview { from: clean(&from, 60), subject: clean(&subject, 120) }))
+        })
+        .collect();
+    previews.sort_by_key(|p| std::cmp::Reverse(p.0));
+    Ok(previews.into_iter().map(|(_, p)| p).collect())
+}
+
+/// Dekodiert MIME-kodierte Kopfzeilen (=?UTF-8?B?…?=) – fällt bei Fehlern auf Rohtext zurück.
+fn decode_header(raw: &[u8]) -> String {
+    rfc2047_decoder::decode(raw).unwrap_or_else(|_| String::from_utf8_lossy(raw).into_owned())
+}
+
+/// Steuerzeichen entfernen und Länge begrenzen (Inhalte kommen von fremden Absendern).
+fn clean(s: &str, max: usize) -> String {
+    let flat: String = s
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    if flat.chars().count() > max {
+        let mut t: String = flat.chars().take(max - 1).collect();
+        t.push('…');
+        t
+    } else {
+        flat
+    }
+}
+
 /// Verbindungstest für die Kontoeinrichtung. Liefert die Zahl ungelesener Mails.
 pub async fn test_account(acc: &Account, password: &str) -> Result<usize, String> {
     let err = |e: SessionError| match e {
@@ -310,7 +421,9 @@ async fn run_session(
     password: &str,
     cmds: &mut UnboundedReceiver<AccountCmd>,
     report: &impl Fn(AccountState),
+    announce: &impl Fn(usize, Vec<MailPreview>),
     acknowledged: &mut HashSet<Uid>,
+    known: &mut Option<HashSet<Uid>>,
 ) -> Result<SessionEnd, SessionError> {
     let mut session = connect(acc, password).await?;
     with_timeout(tr!("Ordner öffnen", "Open folder"), session.select(&acc.mailbox)).await?;
@@ -324,6 +437,17 @@ async fn run_session(
         acknowledged.retain(|uid| unseen.contains(uid));
         let fresh = unseen.iter().filter(|uid| !acknowledged.contains(uid)).count();
         report(AccountState::Online { unseen: unseen.len(), fresh });
+
+        let arrived: Vec<Uid> = match known.as_ref() {
+            Some(k) => unseen.iter().copied().filter(|uid| !k.contains(uid)).collect(),
+            None => Vec::new(),
+        };
+        *known = Some(unseen.clone());
+        if !arrived.is_empty() {
+            // Vorschau ist ein Extra: schlägt sie fehl, gibt es die Meldung trotzdem.
+            let previews = fetch_previews(&mut session, &arrived).await.unwrap_or_default();
+            announce(arrived.len(), previews);
+        }
 
         let cmd = if can_idle {
             let mut idle = session.idle();
@@ -357,5 +481,19 @@ async fn run_session(
                 return Ok(SessionEnd::Quit);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn header_decoding_and_cleaning() {
+        assert_eq!(decode_header(b"=?UTF-8?B?R3LDvMOfZSBhdXMgUGFzc2F1?="), "Grüße aus Passau");
+        assert_eq!(decode_header(b"=?ISO-8859-1?Q?Rechnung_f=FCr_Dezember?="), "Rechnung für Dezember");
+        assert_eq!(decode_header(b"plain subject"), "plain subject");
+        assert_eq!(clean("a\r\nb\tc   d", 50), "a b c d");
+        assert_eq!(clean("abcdef", 4), "abc…");
     }
 }

@@ -142,6 +142,28 @@ mod imp {
         }
     }
 
+    #[cfg_attr(not(windows), allow(dead_code))]
+    /// Meldet FlagPost als Absender für Windows-Benachrichtigungen an (nur für diesen Benutzer).
+    pub fn register_app_id(app_id: &str, display_name: &str, icon: &std::path::Path) {
+        let key = wide(&format!("Software\\Classes\\AppUserModelId\\{app_id}"));
+        let set = |name: &str, value: &str| {
+            let name = wide(name);
+            let data = wide(value);
+            unsafe {
+                RegSetKeyValueW(
+                    HKEY_CURRENT_USER,
+                    key.as_ptr(),
+                    name.as_ptr(),
+                    REG_SZ,
+                    data.as_ptr() as *const c_void,
+                    (data.len() * 2) as u32,
+                )
+            };
+        };
+        set("DisplayName", display_name);
+        set("IconUri", &icon.display().to_string());
+    }
+
     pub fn error_box(text: &str) {
         let caption = wide(APP_NAME);
         let body = wide(text);
@@ -242,6 +264,9 @@ mod imp {
     pub fn open_console() {}
 
     pub fn follow_system_menu_theme() {}
+
+    #[allow(dead_code)]
+    pub fn register_app_id(_app_id: &str, _display_name: &str, _icon: &std::path::Path) {}
 
     pub fn refresh_menu_theme() {}
 }

@@ -3,11 +3,13 @@
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod accounts_ui;
 mod app;
 mod config;
 mod i18n;
 mod icon;
 mod mail;
+mod notify;
 mod picker;
 mod platform;
 mod providers;
@@ -21,6 +23,10 @@ fn main() {
     }
 
     if std::env::args().skip(1).any(|a| a == "--setup") {
+        // Fenster; klappt das nicht (z. B. ohne Grafiktreiber), bleibt die Konsole als Rückfall.
+        if accounts_ui::run().is_ok() {
+            return;
+        }
         platform::open_console();
         std::process::exit(setup::run());
     }
