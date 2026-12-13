@@ -133,6 +133,12 @@ Server, port, folder and the page opened on click can be changed under **Advance
 | **Outlook.com, Hotmail, Microsoft 365** | ❌ Not supported — Microsoft only allows OAuth2 sign-in for IMAP. |
 | **Proton Mail** | ❌ Not supported — IMAP is only available through Proton Mail Bridge. |
 
+## Notifications & tray menu
+
+<p align="center">
+  <img src="docs/notifications.png" alt="Notification and tray menu" width="680">
+</p>
+
 ## Usage
 
 | Action | Result |
