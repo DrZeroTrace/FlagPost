@@ -50,7 +50,7 @@ Most mail clients are heavy, noisy or want to live in the foreground. FlagPost d
 ## Installation
 
 - **Windows:** [Option A](#option-a--download-recommended) (download) or [Option B](#option-b--build-from-source) (build)
-- **Linux:** [Option C](#option-c--linux-package-mint--ubuntu--debian) (package) or [Option D](#option-d--linux-build-from-source) (build)
+- **Linux:** [Option C](#option-c--linux-package-ubuntu--mint--debian) (package) or [Option D](#option-d--linux-build-from-source) (build)
 
 ### Option A — Download (recommended)
 
@@ -97,18 +97,21 @@ No installer, no admin rights, no dependencies — it's a single portable file.
 > **Windows 11 tip:** new tray icons start hidden behind the `^` overflow arrow. To keep the flag visible, go to
 > *Settings → Personalization → Taskbar → Other system tray icons* and switch **FlagPost** on.
 
-### Option C — Linux package (Mint · Ubuntu · Debian)
+### Option C — Linux package (Ubuntu · Mint · Debian)
 
 1. Download `flagpost_<version>_amd64.deb` from **[Releases](https://github.com/DrZeroTrace/FlagPost/releases/latest)**.
-2. Double-click it, or install it in a terminal:
+2. Install it in a terminal:
 
    ```bash
+   cd ~/Downloads
    sudo apt install ./flagpost_*_amd64.deb
    ```
 
+   Keep the `./` in front of the file name. If a double-click installer (e.g. gdebi) hangs after the password prompt, close it and use this command instead.
+
 3. Start **FlagPost** from the application menu (or run `flagpost`) and pick your language.
 
-The package pulls in everything it needs. Passwords go to the desktop keyring (GNOME Keyring on Mint and Ubuntu, KWallet on KDE).
+The package pulls in everything it needs (Ubuntu 22.04 / Mint 21 / Debian 12 or newer). Passwords go to the desktop keyring (GNOME Keyring on Ubuntu and Mint, KWallet on KDE).
 
 <p align="center">
   <img src="docs/linux.png" alt="FlagPost on Linux: tray icon, menu and notification" width="820">
