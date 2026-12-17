@@ -57,6 +57,11 @@ pub enum Event {
         id: String,
         state: AccountState,
     },
+    /// Die neuesten ungelesenen Mails eines Kontos (für das Menü), neueste zuerst.
+    Recent {
+        id: String,
+        items: Vec<MailPreview>,
+    },
     /// Neue Mail ist eingetroffen, während FlagPost läuft.
     NewMail {
         id: String,
@@ -66,15 +71,15 @@ pub enum Event {
     },
 }
 
-/// Absender und Betreff einer neuen Mail für die Benachrichtigung.
+/// Absender und Betreff einer Mail (Benachrichtigung und Menü).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MailPreview {
     pub from: String,
     pub subject: String,
 }
 
-/// Wie viele neue Mails pro Benachrichtigung mit Absender/Betreff gezeigt werden.
-const PREVIEW_MAX: usize = 3;
+/// Wie viele Mails mit Absender/Betreff gezeigt werden – je Benachrichtigung und je Konto im Menü.
+pub const PREVIEW_MAX: usize = 3;
 /// Wie oft geprüft wird, ob die Kontenliste geändert wurde.
 const CONFIG_WATCH: Duration = Duration::from_secs(2);
 
@@ -243,6 +248,12 @@ async fn account_loop(acc: Account, mut cmds: UnboundedReceiver<AccountCmd>, not
             state,
         })
     };
+    let recent = |items: Vec<MailPreview>| {
+        notify(Event::Recent {
+            id: acc.id.clone(),
+            items,
+        })
+    };
     let announce = |count: usize, previews: Vec<MailPreview>| {
         notify(Event::NewMail {
             id: acc.id.clone(),
@@ -260,7 +271,14 @@ async fn account_loop(acc: Account, mut cmds: UnboundedReceiver<AccountCmd>, not
         report(AccountState::Connecting);
 
         let result = match secret::get(&acc.id) {
-            Ok(pw) => run_session(&acc, &pw, &mut cmds, &report, &announce, &mut acknowledged, &mut known).await,
+            Ok(pw) => {
+                let out = Outputs {
+                    report: &report,
+                    announce: &announce,
+                    recent: &recent,
+                };
+                run_session(&acc, &pw, &mut cmds, &out, &mut acknowledged, &mut known).await
+            }
             Err(e) => Err(SessionError::Auth(e)),
         };
 
@@ -474,21 +492,48 @@ pub async fn test_account(acc: &Account, password: &str) -> Result<usize, String
     Ok(unseen.len())
 }
 
-async fn run_session(
+/// Rückmeldungen einer Sitzung an die Oberfläche.
+struct Outputs<'a, R, A, P>
+where
+    R: Fn(AccountState),
+    A: Fn(usize, Vec<MailPreview>),
+    P: Fn(Vec<MailPreview>),
+{
+    report: &'a R,
+    announce: &'a A,
+    recent: &'a P,
+}
+
+/// Die neuesten `PREVIEW_MAX` UIDs, neueste zuerst.
+fn newest(uids: &HashSet<Uid>) -> Vec<Uid> {
+    let mut v: Vec<Uid> = uids.iter().copied().collect();
+    v.sort_unstable_by(|a, b| b.cmp(a));
+    v.truncate(PREVIEW_MAX);
+    v
+}
+
+async fn run_session<R, A, P>(
     acc: &Account,
     password: &str,
     cmds: &mut UnboundedReceiver<AccountCmd>,
-    report: &impl Fn(AccountState),
-    announce: &impl Fn(usize, Vec<MailPreview>),
+    out: &Outputs<'_, R, A, P>,
     acknowledged: &mut HashSet<Uid>,
     known: &mut Option<HashSet<Uid>>,
-) -> Result<SessionEnd, SessionError> {
+) -> Result<SessionEnd, SessionError>
+where
+    R: Fn(AccountState),
+    A: Fn(usize, Vec<MailPreview>),
+    P: Fn(Vec<MailPreview>),
+{
+    let (report, announce) = (out.report, out.announce);
     let mut session = connect(acc, password).await?;
     with_timeout(tr!("Ordner öffnen", "Open folder"), session.select(&acc.mailbox)).await?;
     let caps = with_timeout(tr!("Fähigkeiten", "Capabilities"), session.capabilities()).await?;
     let can_idle = caps.has_str("IDLE");
 
     let mut unseen: HashSet<Uid>;
+    // Welche Mails das Menü gerade zeigt – nur bei Änderung neu abrufen.
+    let mut listed: Option<Vec<Uid>> = None;
     loop {
         unseen = with_timeout(tr!("Suche", "Search"), session.uid_search("UNSEEN")).await?;
         // Gelesene oder gelöschte Mails aus der „gesehen“-Liste entfernen.
@@ -504,6 +549,19 @@ async fn run_session(
             None => Vec::new(),
         };
         *known = Some(unseen.clone());
+
+        let top = newest(&unseen);
+        if listed.as_ref() != Some(&top) {
+            // Vorschau ist ein Extra: schlägt sie fehl, bleibt das Menü ohne Betreffzeilen.
+            let items = if top.is_empty() {
+                Vec::new()
+            } else {
+                fetch_previews(&mut session, &top).await.unwrap_or_default()
+            };
+            (out.recent)(items);
+            listed = Some(top);
+        }
+
         if !arrived.is_empty() {
             // Vorschau ist ein Extra: schlägt sie fehl, gibt es die Meldung trotzdem.
             let previews = fetch_previews(&mut session, &arrived).await.unwrap_or_default();
@@ -548,6 +606,13 @@ async fn run_session(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn newest_unread_first() {
+        let set: HashSet<Uid> = [4, 17, 9, 30, 2].into_iter().collect();
+        assert_eq!(newest(&set), vec![30, 17, 9]);
+        assert!(newest(&HashSet::new()).is_empty());
+    }
 
     #[test]
     fn header_decoding_and_cleaning() {

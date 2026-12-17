@@ -40,6 +40,9 @@ pub struct Config {
     /// Hinweiston bei neuer Mail.
     #[serde(default = "yes")]
     pub sound: bool,
+    /// Absender und Betreff ungelesener Mails im Rechtsklick-Menü.
+    #[serde(default = "yes")]
+    pub menu_preview: bool,
     #[serde(default, rename = "account")]
     pub accounts: Vec<Account>,
 }
@@ -50,6 +53,7 @@ impl Default for Config {
             language: None,
             notifications: true,
             sound: true,
+            menu_preview: true,
             accounts: Vec::new(),
         }
     }
@@ -250,7 +254,7 @@ mod tests {
         assert_eq!(cfg, back);
         // ältere Dateien ohne die neuen Schalter: beide standardmäßig an
         let old: Config = toml::from_str("language = \"de\"").unwrap();
-        assert!(old.notifications && old.sound);
+        assert!(old.notifications && old.sound && old.menu_preview);
         assert_ne!(cfg.accounts[0].id, cfg.accounts[1].id);
     }
 

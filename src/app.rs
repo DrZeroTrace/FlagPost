@@ -134,6 +134,23 @@ impl ApplicationHandler<UserEvent> for App {
 struct AccountRow {
     info: AccountInfo,
     state: AccountState,
+    /// Neueste ungelesene Mails (Absender/Betreff) fürs Menü.
+    recent: Vec<mail::MailPreview>,
+}
+
+/// Menüzeile einer Mail: „Absender — Betreff“, kurz gehalten.
+fn preview_line(p: &mail::MailPreview) -> String {
+    let from = tray::truncate_chars(&p.from, 24);
+    let subject = if p.subject.is_empty() {
+        tr!("(kein Betreff)", "(no subject)").to_owned()
+    } else {
+        tray::truncate_chars(&p.subject, 44)
+    };
+    if from.is_empty() {
+        subject
+    } else {
+        format!("{from} — {subject}")
+    }
 }
 
 fn mails(n: usize) -> String {
@@ -167,6 +184,23 @@ impl AccountRow {
         }
     }
 
+    fn unseen(&self) -> usize {
+        match self.state {
+            AccountState::Online { unseen, .. } => unseen,
+            _ => 0,
+        }
+    }
+
+    /// Vorschauzeilen und Zahl der nicht gezeigten ungelesenen Mails.
+    fn previews(&self) -> (Vec<String>, usize) {
+        if !matches!(self.state, AccountState::Online { .. }) || self.recent.is_empty() {
+            return (Vec::new(), 0);
+        }
+        let lines: Vec<String> = self.recent.iter().map(preview_line).collect();
+        let more = self.unseen().saturating_sub(lines.len());
+        (lines, more)
+    }
+
     fn look(&self) -> Look {
         match self.state {
             AccountState::Online { fresh, .. } if fresh > 0 => Look::NewMail,
@@ -187,6 +221,7 @@ struct TrayApp {
     autostart: bool,
     notifications: bool,
     sound: bool,
+    menu_preview: bool,
 }
 
 impl TrayApp {
@@ -208,6 +243,7 @@ impl TrayApp {
             autostart: platform::autostart_enabled(),
             notifications: settings.notifications,
             sound: settings.sound,
+            menu_preview: settings.menu_preview,
         };
         let p = app.proxy.clone();
         let handler: tray::Handler = Arc::new(move |a| {
@@ -295,10 +331,19 @@ impl TrayApp {
             rows: self
                 .accounts
                 .iter()
-                .map(|a| Row {
-                    name: a.info.name.clone(),
-                    right: a.right_label(),
-                    look: a.look(),
+                .map(|a| {
+                    let (previews, more) = if self.menu_preview {
+                        a.previews()
+                    } else {
+                        (Vec::new(), 0)
+                    };
+                    Row {
+                        name: a.info.name.clone(),
+                        right: a.right_label(),
+                        look: a.look(),
+                        previews,
+                        more,
+                    }
                 })
                 .collect(),
             hint,
@@ -306,6 +351,7 @@ impl TrayApp {
             autostart: self.autostart,
             notifications: self.notifications,
             sound: self.sound,
+            menu_preview: self.menu_preview,
             lang: tray::lang(),
         }
     }
@@ -400,6 +446,7 @@ impl TrayApp {
                     .map(|info| AccountRow {
                         info,
                         state: AccountState::Connecting,
+                        recent: Vec::new(),
                     })
                     .collect();
             }
@@ -417,6 +464,11 @@ impl TrayApp {
                     });
                 } else if self.sound {
                     notify::play_sound();
+                }
+            }
+            Event::Recent { id, items } => {
+                if let Some(row) = self.accounts.iter_mut().find(|r| r.info.id == id) {
+                    row.recent = items;
                 }
             }
             Event::State { id, state } => {
@@ -452,6 +504,13 @@ impl TrayApp {
                 self.sound = !self.sound;
                 let on = self.sound;
                 if let Err(e) = config::update(|c| c.sound = on) {
+                    platform::error_box(&e);
+                }
+            }
+            Action::ToggleMenuPreview => {
+                self.menu_preview = !self.menu_preview;
+                let on = self.menu_preview;
+                if let Err(e) = config::update(|c| c.menu_preview = on) {
                     platform::error_box(&e);
                 }
             }

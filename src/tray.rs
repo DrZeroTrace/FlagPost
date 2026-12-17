@@ -15,6 +15,10 @@ pub struct Row {
     pub name: String,
     pub right: String,
     pub look: Look,
+    /// „Absender — Betreff“ der neuesten ungelesenen Mails (leer = keine Vorschau).
+    pub previews: Vec<String>,
+    /// Weitere ungelesene Mails, die nicht einzeln gezeigt werden.
+    pub more: usize,
 }
 
 /// Alles, was Symbol und Menü zeigen.
@@ -29,6 +33,7 @@ pub struct Model {
     pub autostart: bool,
     pub notifications: bool,
     pub sound: bool,
+    pub menu_preview: bool,
     pub lang: Lang,
 }
 
@@ -44,6 +49,7 @@ pub enum Action {
     ToggleAutostart,
     ToggleNotifications,
     ToggleSound,
+    ToggleMenuPreview,
     Language(Lang),
     Quit,
 }
@@ -57,6 +63,7 @@ struct Texts {
     autostart: &'static str,
     notifications: &'static str,
     sound: &'static str,
+    menu_preview: &'static str,
     language: &'static str,
     quit: &'static str,
 }
@@ -69,8 +76,25 @@ fn texts() -> Texts {
         autostart: crate::platform::autostart_label(),
         notifications: tr!("Benachrichtigungen", "Notifications"),
         sound: tr!("Ton bei neuer Mail", "Sound on new mail"),
+        menu_preview: tr!("Vorschau im Menü", "Preview in menu"),
         language: "Sprache / Language",
         quit: tr!("Beenden", "Quit"),
+    }
+}
+
+/// Einrückung der Vorschauzeilen unter ihrem Konto.
+const INDENT: &str = "      ";
+
+fn preview_label(line: &str) -> String {
+    format!("{INDENT}{line}")
+}
+
+fn more_label(n: usize) -> String {
+    match (i18n::get(), n) {
+        (Lang::De, 1) => format!("{INDENT}… und 1 weitere"),
+        (Lang::De, n) => format!("{INDENT}… und {n} weitere"),
+        (Lang::En, 1) => format!("{INDENT}… and 1 more"),
+        (Lang::En, n) => format!("{INDENT}… and {n} more"),
     }
 }
 
@@ -78,7 +102,7 @@ fn texts() -> Texts {
 
 #[cfg(any(windows, mf_win_check))]
 mod imp {
-    use super::{texts, Action, Handler, Model};
+    use super::{more_label, preview_label, texts, Action, Handler, Model};
     use crate::i18n::Lang;
     use crate::icon::{self, Look};
     use std::collections::HashMap;
@@ -109,6 +133,7 @@ mod imp {
         autostart: CheckMenuItem,
         notifications: CheckMenuItem,
         sound: CheckMenuItem,
+        menu_preview: CheckMenuItem,
         language: Submenu,
         lang_de: CheckMenuItem,
         lang_en: CheckMenuItem,
@@ -128,6 +153,7 @@ mod imp {
                 autostart: CheckMenuItem::new("", true, false, None),
                 notifications: CheckMenuItem::new("", true, false, None),
                 sound: CheckMenuItem::new("", true, false, None),
+                menu_preview: CheckMenuItem::new("", true, false, None),
                 language,
                 lang_de,
                 lang_en,
@@ -147,6 +173,8 @@ mod imp {
             self.notifications.set_checked(m.notifications);
             self.sound.set_text(t.sound);
             self.sound.set_checked(m.sound);
+            self.menu_preview.set_text(t.menu_preview);
+            self.menu_preview.set_checked(m.menu_preview);
             self.language.set_text(t.language);
             self.lang_de.set_checked(m.lang == Lang::De);
             self.lang_en.set_checked(m.lang == Lang::En);
@@ -161,6 +189,7 @@ mod imp {
                 (self.autostart.id().clone(), Action::ToggleAutostart),
                 (self.notifications.id().clone(), Action::ToggleNotifications),
                 (self.sound.id().clone(), Action::ToggleSound),
+                (self.menu_preview.id().clone(), Action::ToggleMenuPreview),
                 (self.lang_de.id().clone(), Action::Language(Lang::De)),
                 (self.lang_en.id().clone(), Action::Language(Lang::En)),
                 (self.quit.id().clone(), Action::Quit),
@@ -238,6 +267,14 @@ mod imp {
                         let _ = menu.append(&item);
                         ids.insert(item.id().clone(), Action::Account(i));
                         self.rows.push(item);
+                        for line in &r.previews {
+                            let p = MenuItem::new(escape(&preview_label(line)), true, None);
+                            let _ = menu.append(&p);
+                            ids.insert(p.id().clone(), Action::Account(i));
+                        }
+                        if r.more > 0 {
+                            let _ = menu.append(&MenuItem::new(more_label(r.more), false, None));
+                        }
                     }
                 }
             }
@@ -252,6 +289,7 @@ mod imp {
                 &f.autostart,
                 &f.notifications,
                 &f.sound,
+                &f.menu_preview,
                 &f.language,
                 &PredefinedMenuItem::separator(),
                 &f.quit,
@@ -278,7 +316,11 @@ mod imp {
             let same_shape = old.hint == m.hint
                 && old.lang == m.lang
                 && old.rows.len() == m.rows.len()
-                && old.rows.iter().zip(&m.rows).all(|(a, b)| a.name == b.name);
+                && old
+                    .rows
+                    .iter()
+                    .zip(&m.rows)
+                    .all(|(a, b)| a.name == b.name && a.previews == b.previews && a.more == b.more);
             if same_shape {
                 for ((item, new), prev) in self.rows.iter().zip(&m.rows).zip(&old.rows) {
                     if new != prev {
@@ -311,7 +353,7 @@ mod imp {
 
 #[cfg(all(unix, not(mf_win_check)))]
 mod imp {
-    use super::{texts, Action, Handler, Model};
+    use super::{more_label, preview_label, texts, Action, Handler, Model};
     use crate::i18n::Lang;
     use crate::icon::{self, Look};
     use ksni::blocking::TrayMethods;
@@ -435,6 +477,12 @@ mod imp {
                             }
                             .into(),
                         );
+                        for line in &r.previews {
+                            items.push(self.item(&preview_label(line), true, Action::Account(i)));
+                        }
+                        if r.more > 0 {
+                            items.push(self.item(&more_label(r.more), false, Action::Account(i)));
+                        }
                     }
                 }
             }
@@ -446,6 +494,7 @@ mod imp {
             items.push(self.check(t.autostart, m.autostart, Action::ToggleAutostart));
             items.push(self.check(t.notifications, m.notifications, Action::ToggleNotifications));
             items.push(self.check(t.sound, m.sound, Action::ToggleSound));
+            items.push(self.check(t.menu_preview, m.menu_preview, Action::ToggleMenuPreview));
             items.push(
                 SubMenu {
                     label: t.language.into(),
@@ -530,10 +579,12 @@ mod tests {
     fn preview_tray() {
         let en = std::env::var("FLAGPOST_PREVIEW_LANG").as_deref() == Ok("en");
         i18n::set(if en { Lang::En } else { Lang::De });
-        let row = |name: &str, right: &str, look| Row {
+        let row = |name: &str, right: &str, look, previews: &[&str], more| Row {
             name: name.into(),
             right: right.into(),
             look,
+            previews: previews.iter().map(|p| p.to_string()).collect(),
+            more,
         };
         let model = Model {
             look: Look::NewMail,
@@ -545,15 +596,47 @@ mod tests {
             .into(),
             rows: if en {
                 vec![
-                    row("Personal (IONOS)", "3 new", Look::NewMail),
-                    row("Work (GMX)", "1 new", Look::NewMail),
-                    row("Gmail", "none", Look::Idle),
+                    row(
+                        "Personal (IONOS)",
+                        "3 new",
+                        Look::NewMail,
+                        &[
+                            "Anna Weber — Dinner on Saturday?",
+                            "Amazon.de — Your order has shipped",
+                            "Stadtwerke — Your December bill",
+                        ],
+                        2,
+                    ),
+                    row(
+                        "Work (GMX)",
+                        "1 new",
+                        Look::NewMail,
+                        &["Jana Becker — Quote for the January project"],
+                        0,
+                    ),
+                    row("Gmail", "none", Look::Idle, &[], 0),
                 ]
             } else {
                 vec![
-                    row("Privat (IONOS)", "3 neu", Look::NewMail),
-                    row("Arbeit (GMX)", "1 neu", Look::NewMail),
-                    row("Gmail", "keine", Look::Idle),
+                    row(
+                        "Privat (IONOS)",
+                        "3 neu",
+                        Look::NewMail,
+                        &[
+                            "Anna Weber — Essen am Samstag?",
+                            "Amazon.de — Deine Bestellung wurde versandt",
+                            "Stadtwerke — Ihre Rechnung für Dezember",
+                        ],
+                        2,
+                    ),
+                    row(
+                        "Arbeit (GMX)",
+                        "1 neu",
+                        Look::NewMail,
+                        &["Jana Becker — Angebot für das Projekt im Januar"],
+                        0,
+                    ),
+                    row("Gmail", "keine", Look::Idle, &[], 0),
                 ]
             },
             hint: None,
@@ -561,6 +644,7 @@ mod tests {
             autostart: true,
             notifications: true,
             sound: true,
+            menu_preview: true,
             lang: i18n::get(),
         };
         let tray = Tray::new(&model, std::sync::Arc::new(|a| eprintln!("action: {a:?}"))).expect("tray");
