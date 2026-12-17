@@ -192,6 +192,9 @@ mod imp {
     use std::process::{Command, Stdio};
     use std::sync::OnceLock;
 
+    /// Wie lange eine Benachrichtigung sichtbar bleibt.
+    const DISPLAY_MS: u32 = 5_000;
+
     /// Ob der Benachrichtigungsdienst HTML-Auszeichnung im Text auswertet.
     static MARKUP: OnceLock<bool> = OnceLock::new();
 
@@ -242,7 +245,9 @@ mod imp {
                 .hint(notify_rust::Hint::DesktopEntry("flagpost".into()))
                 // Ton spielt FlagPost selbst – sonst käme er bei manchen Diensten doppelt.
                 .hint(notify_rust::Hint::SuppressSound(true))
-                .action("default", crate::tr!("Öffnen", "Open"));
+                .action("default", crate::tr!("Öffnen", "Open"))
+                // Kurz einblenden und von selbst verschwinden – die Fahne bleibt ja rot.
+                .timeout(notify_rust::Timeout::Milliseconds(DISPLAY_MS));
             match icon.to_str() {
                 Some(p) if icon.is_file() => n.icon(p),
                 _ => n.icon("mail-unread"),
