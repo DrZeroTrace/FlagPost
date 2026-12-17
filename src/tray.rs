@@ -343,6 +343,15 @@ mod imp {
         s.replace('_', "__")
     }
 
+    fn is_cinnamon() -> bool {
+        std::env::var("XDG_CURRENT_DESKTOP")
+            .map(|d| {
+                d.split(':')
+                    .any(|p| p.eq_ignore_ascii_case("X-Cinnamon") || p.eq_ignore_ascii_case("Cinnamon"))
+            })
+            .unwrap_or(false)
+    }
+
     struct Sni {
         model: Model,
         on_action: Handler,
@@ -377,7 +386,13 @@ mod imp {
         }
 
         fn title(&self) -> String {
-            "FlagPost".into()
+            // Cinnamon ordnet die Symbole alphabetisch nach diesem Namen (der Tooltip zeigt ihn nicht).
+            // Mit führender Ziffer steht die Fahne vorne in der Gruppe, z. B. vor Bluetooth.
+            if is_cinnamon() {
+                "0 FlagPost".into()
+            } else {
+                "FlagPost".into()
+            }
         }
 
         fn category(&self) -> ksni::Category {
