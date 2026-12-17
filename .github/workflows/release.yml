@@ -9,13 +9,16 @@ permissions:
   contents: write
 
 jobs:
-  build:
+  windows:
     runs-on: windows-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Version
+        id: version
         shell: pwsh
         run: |
           # Bei manuellem Start kommt die Version aus Cargo.toml
@@ -26,6 +29,7 @@ jobs:
             $tag = 'v' + $line.Matches[0].Groups[1].Value
           }
           "TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           if (-not (Test-Path "docs/releases/$tag.md")) { throw "docs/releases/$tag.md fehlt" }
 
       - name: Rust toolchain
@@ -46,14 +50,62 @@ jobs:
         run: |
           $hash = (Get-FileHash target/release/FlagPost.exe -Algorithm SHA256).Hash.ToLower()
           $notes = Get-Content "docs/releases/$env:TAG.md" -Raw
-          $notes += "`n### Verify the download`n``````text`nSHA-256  $hash`n```````nPowerShell: ``Get-FileHash .\FlagPost.exe -Algorithm SHA256```n`n**Requirements:** Windows 10 / 11, 64-bit`n"
+          $notes += "`n### Verify the download`n``````text`nSHA-256  $hash  FlagPost.exe`n```````nPowerShell: ``Get-FileHash .\FlagPost.exe -Algorithm SHA256```n"
           Set-Content -Path release-notes.md -Value $notes -Encoding utf8
 
-      - name: Publish
+      - name: Create draft release
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $version = $env:TAG.TrimStart('v')
           gh release create $env:TAG target/release/FlagPost.exe `
-            --target $env:GITHUB_SHA --title "FlagPost $version" --notes-file release-notes.md
+            --draft --target $env:GITHUB_SHA --title "FlagPost $version" --notes-file release-notes.md
+
+  linux:
+    needs: windows
+    # Älteres Ubuntu → das Paket läuft auch auf Mint 21 / Ubuntu 22.04 und neuer
+    runs-on: ubuntu-22.04
+    env:
+      TAG: ${{ needs.windows.outputs.tag }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libdbus-1-dev
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          cargo install cargo-deb --locked
+
+      - name: Build
+        run: |
+          # Keine Pfade des Build-Servers ins Programm schreiben
+          export RUSTFLAGS="--remap-path-prefix=$HOME=~ --remap-path-prefix=$GITHUB_WORKSPACE=flagpost"
+          cargo build --release --locked
+          cargo deb --no-build --no-strip
+          cp target/debian/flagpost_*.deb .
+
+      - name: Upload and publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          deb=$(ls flagpost_*.deb)
+          hash=$(sha256sum "$deb" | cut -d' ' -f1)
+          gh release upload "$TAG" "$deb"
+          gh release view "$TAG" --json body --jq .body > notes.md
+          # Linux-Prüfsumme in den Prüfsummen-Block einfügen
+          python3 - "$hash" "$deb" <<'PY'
+          import sys, re
+          h, deb = sys.argv[1], sys.argv[2]
+          s = open("notes.md", encoding="utf-8").read()
+          s = re.sub(r"(SHA-256  [0-9a-f]{64}  FlagPost\.exe)", r"\1\n" + f"SHA-256  {h}  {deb}", s, count=1)
+          s += f"Linux: `sha256sum {deb}`\n\n**Requirements:** Windows 10 / 11 (64-bit) · Linux x86-64 · .deb for Mint, Ubuntu and Debian (desktop with a system tray)\n"
+          open("notes.md", "w", encoding="utf-8").write(s)
+          PY
+          gh release edit "$TAG" --notes-file notes.md --draft=false --latest

@@ -99,7 +99,16 @@ fn sample(p: Pt, look: Look) -> Option<Rgba> {
     // Kontur: Punkt liegt in der Nähe irgendeiner Form.
     let w = OUTLINE_WIDTH;
     let d = w * std::f32::consts::FRAC_1_SQRT_2;
-    let offsets = [(w, 0.0), (-w, 0.0), (0.0, w), (0.0, -w), (d, d), (d, -d), (-d, d), (-d, -d)];
+    let offsets = [
+        (w, 0.0),
+        (-w, 0.0),
+        (0.0, w),
+        (0.0, -w),
+        (d, d),
+        (d, -d),
+        (-d, d),
+        (-d, -d),
+    ];
     let near = offsets.iter().any(|&(ox, oy)| {
         let q = (p.0 + ox, p.1 + oy);
         in_polygon(q, &FLAG_RAISED, flag_dy) || in_knob(q) || in_pole(q) || in_base(q)
@@ -131,7 +140,11 @@ pub fn render_rgba(look: Look, size: u32) -> Vec<u8> {
             }
             let n = (SS * SS) as f32;
             let alpha = a / n;
-            let (r, g, b) = if a > 0.0 { (r / a, g / a, b / a) } else { (0.0, 0.0, 0.0) };
+            let (r, g, b) = if a > 0.0 {
+                (r / a, g / a, b / a)
+            } else {
+                (0.0, 0.0, 0.0)
+            };
             out.extend_from_slice(&[
                 (r * 255.0).round() as u8,
                 (g * 255.0).round() as u8,
@@ -144,8 +157,26 @@ pub fn render_rgba(look: Look, size: u32) -> Vec<u8> {
 }
 
 /// Liefert das fertige Tray-Symbol. 32 px deckt 100–200 % Skalierung sauber ab.
+#[cfg(any(windows, mf_win_check))]
 pub fn tray_icon(look: Look) -> tray_icon::Icon {
     const SIZE: u32 = 32;
     tray_icon::Icon::from_rgba(render_rgba(look, SIZE), SIZE, SIZE)
         .expect("intern erzeugtes Symbol hat immer gültige Maße")
+}
+
+#[cfg(test)]
+mod export {
+    /// Erzeugt die Linux-Symbole (hicolor) aus dem Renderer:
+    /// `FLAGPOST_ICON_DIR=assets/linux/icons cargo test export_icons -- --ignored`
+    #[test]
+    #[ignore]
+    fn export_icons() {
+        let dir = std::path::PathBuf::from(std::env::var("FLAGPOST_ICON_DIR").expect("FLAGPOST_ICON_DIR"));
+        for size in [16u32, 22, 24, 32, 48, 64, 128, 256] {
+            let out = dir.join(size.to_string());
+            std::fs::create_dir_all(&out).unwrap();
+            let png = crate::notify::encode_png(&super::render_rgba(super::Look::NewMail, size), size, size);
+            std::fs::write(out.join("flagpost.png"), png).unwrap();
+        }
+    }
 }

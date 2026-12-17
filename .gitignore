@@ -2,3 +2,5 @@
 /.cargo
 /FlagPost.exe
 *.tmp
+/flagpost
+/flagpost_*.deb

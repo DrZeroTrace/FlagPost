@@ -1,7 +1,7 @@
 //! Sprachauswahl beim ersten Start: zwei Flaggen nebeneinander, dazu ein Autostart-Häkchen.
 //!
 //! Gezeichnet wird mit einem kleinen eigenen Software-Renderer (kantengeglättete Formen,
-//! Text über ab_glyph mit den Windows-Systemschriften). Das hält die exe klein und
+//! Text über ab_glyph mit den Systemschriften). Das hält die exe klein und
 //! braucht kein GUI-Framework.
 
 use crate::i18n::Lang;
@@ -88,11 +88,16 @@ impl Fonts {
     }
 
     pub fn system() -> Fonts {
-        let windir = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into());
-        let f = |name: &str| format!("{windir}\\Fonts\\{name}");
-        let (r1, r2) = (f("segoeui.ttf"), f("arial.ttf"));
-        let (b1, b2, b3) = (f("seguisb.ttf"), f("segoeuib.ttf"), f("arialbd.ttf"));
-        Fonts::load(&[&r1, &r2], &[&b1, &b2, &b3])
+        let (regular, bold) = crate::platform::ui_fonts();
+        let s = |v: &[std::path::PathBuf]| {
+            v.iter()
+                .filter_map(|p| p.to_str().map(str::to_owned))
+                .collect::<Vec<_>>()
+        };
+        let (regular, bold) = (s(&regular), s(&bold));
+        let r: Vec<&str> = regular.iter().map(String::as_str).collect();
+        let b: Vec<&str> = bold.iter().map(String::as_str).collect();
+        Fonts::load(&r, &b)
     }
 }
 
@@ -107,7 +112,12 @@ struct Canvas {
 
 impl Canvas {
     fn new(w: usize, h: usize, scale: f32) -> Canvas {
-        Canvas { w, h, s: scale, px: vec![BG; w * h] }
+        Canvas {
+            w,
+            h,
+            s: scale,
+            px: vec![BG; w * h],
+        }
     }
 
     fn blend(&mut self, x: usize, y: usize, c: Rgb, a: f32) {
@@ -205,7 +215,15 @@ impl Canvas {
     fn shadow(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32) {
         for i in 1..=6 {
             let g = i as f32 * 1.2;
-            self.rrect(x - g + 1.0, y - g + 4.0, w + 2.0 * g - 2.0, h + 2.0 * g - 2.0, r + g, [0.0; 3], 0.045);
+            self.rrect(
+                x - g + 1.0,
+                y - g + 4.0,
+                w + 2.0 * g - 2.0,
+                h + 2.0 * g - 2.0,
+                r + g,
+                [0.0; 3],
+                0.045,
+            );
         }
     }
 
@@ -265,7 +283,11 @@ impl Canvas {
                 let sy = (dy * src / dst).min(src - 1);
                 let i = (sy * src + sx) * 4;
                 let a = rgba[i + 3] as f32 / 255.0;
-                let c = [rgba[i] as f32 / 255.0, rgba[i + 1] as f32 / 255.0, rgba[i + 2] as f32 / 255.0];
+                let c = [
+                    rgba[i] as f32 / 255.0,
+                    rgba[i + 1] as f32 / 255.0,
+                    rgba[i + 2] as f32 / 255.0,
+                ];
                 self.blend((x * s) as usize + dx, (y * s) as usize + dy, c, a);
             }
         }
@@ -306,7 +328,13 @@ fn union_jack(u: f32, v: f32) -> Rgb {
     // auf einer Seite der Diagonale, gegenüberliegende Viertel spiegelbildlich.
     let left = u < 30.0;
     let top = v < 15.0;
-    let in_band = |d: f32, below: bool| if below { d > -2.0 && d <= 0.0 } else { (0.0..2.0).contains(&d) };
+    let in_band = |d: f32, below: bool| {
+        if below {
+            d > -2.0 && d <= 0.0
+        } else {
+            (0.0..2.0).contains(&d)
+        }
+    };
     let red = match (left, top) {
         (true, true) => in_band(d1, true),    // oben links: Streifen unterhalb
         (false, false) => in_band(d1, false), // unten rechts: oberhalb
@@ -350,7 +378,10 @@ pub fn hit_test(x: f32, y: f32) -> Option<Hit> {
     None
 }
 
+#[cfg(windows)]
 const AUTOSTART_LABEL: &str = "Mit Windows starten  ·  Start with Windows";
+#[cfg(not(windows))]
+const AUTOSTART_LABEL: &str = "Beim Anmelden starten  ·  Start at login";
 
 fn autostart_bounds() -> (f32, f32) {
     // Breite grob geschätzt reicht fürs Klicken; die Zeichnung misst exakt.
@@ -371,7 +402,14 @@ pub fn render(width: usize, height: usize, scale: f32, view: &View, fonts: &Font
     if let Some(r) = &fonts.regular {
         let w = c.text_width(r, 12.0, "Dr.ZeroTrace");
         c.text(r, 12.0, WIDTH - 28.0 - w, 43.0, "Dr.ZeroTrace", DIM);
-        c.text_centered(r, 15.5, WIDTH / 2.0, 86.0, "Sprache wählen  ·  Choose your language", MUTED);
+        c.text_centered(
+            r,
+            15.5,
+            WIDTH / 2.0,
+            86.0,
+            "Sprache wählen  ·  Choose your language",
+            MUTED,
+        );
     }
 
     // Karten
@@ -380,9 +418,25 @@ pub fn render(width: usize, height: usize, scale: f32, view: &View, fonts: &Font
         let hovered = view.hover == Some(Hit::Lang(lang));
         let focused = view.focus == lang;
         c.shadow(x, CARD_Y, CARD_W, CARD_H, 12.0);
-        c.rrect(x, CARD_Y, CARD_W, CARD_H, 12.0, if hovered { CARD_HOVER } else { CARD }, 1.0);
+        c.rrect(
+            x,
+            CARD_Y,
+            CARD_W,
+            CARD_H,
+            12.0,
+            if hovered { CARD_HOVER } else { CARD },
+            1.0,
+        );
         if hovered || focused {
-            c.rrect_stroke(x, CARD_Y, CARD_W, CARD_H, 12.0, 2.0, if hovered { ACCENT } else { BORDER });
+            c.rrect_stroke(
+                x,
+                CARD_Y,
+                CARD_W,
+                CARD_H,
+                12.0,
+                2.0,
+                if hovered { ACCENT } else { BORDER },
+            );
         } else {
             c.rrect_stroke(x, CARD_Y, CARD_W, CARD_H, 12.0, 1.0, BORDER);
         }
@@ -422,7 +476,14 @@ pub fn render(width: usize, height: usize, scale: f32, view: &View, fonts: &Font
         } else {
             c.rrect_stroke(bx, by, 16.0, 16.0, 4.0, 1.5, if hovered { ACCENT } else { MUTED });
         }
-        c.text(r, 13.0, bx + 24.0, CHECK_Y + 5.0, AUTOSTART_LABEL, if hovered { TEXT } else { MUTED });
+        c.text(
+            r,
+            13.0,
+            bx + 24.0,
+            CHECK_Y + 5.0,
+            AUTOSTART_LABEL,
+            if hovered { TEXT } else { MUTED },
+        );
         c.text_centered(
             r,
             11.5,
@@ -481,7 +542,11 @@ impl Picker {
             surface,
             _context: context,
             fonts: Fonts::system(),
-            view: View { hover: None, focus: default_lang, autostart: true },
+            view: View {
+                hover: None,
+                focus: default_lang,
+                autostart: true,
+            },
             cursor: None,
         };
         picker.redraw();
@@ -496,12 +561,20 @@ impl Picker {
 
     fn redraw(&mut self) {
         let size = self.window.inner_size();
-        let (Some(w), Some(h)) = (NonZeroU32::new(size.width), NonZeroU32::new(size.height)) else { return };
+        let (Some(w), Some(h)) = (NonZeroU32::new(size.width), NonZeroU32::new(size.height)) else {
+            return;
+        };
         if self.surface.resize(w, h).is_err() {
             return;
         }
         let scale = self.window.scale_factor() as f32;
-        let pixels = render(size.width as usize, size.height as usize, scale, &self.view, &self.fonts);
+        let pixels = render(
+            size.width as usize,
+            size.height as usize,
+            scale,
+            &self.view,
+            &self.fonts,
+        );
         if let Ok(mut buf) = self.surface.buffer_mut() {
             if buf.len() == pixels.len() {
                 buf.copy_from_slice(&pixels);
@@ -535,39 +608,57 @@ impl Picker {
                 self.cursor = None;
                 self.set_hover(None);
             }
-            WindowEvent::MouseInput { state: ElementState::Released, button: MouseButton::Left, .. } => {
-                match self.view.hover {
-                    Some(Hit::Lang(lang)) => {
-                        return Some(Outcome::Chosen { lang, autostart: self.view.autostart });
-                    }
-                    Some(Hit::Autostart) => {
-                        self.view.autostart = !self.view.autostart;
-                        self.window.request_redraw();
-                    }
-                    None => {}
+            WindowEvent::MouseInput {
+                state: ElementState::Released,
+                button: MouseButton::Left,
+                ..
+            } => match self.view.hover {
+                Some(Hit::Lang(lang)) => {
+                    return Some(Outcome::Chosen {
+                        lang,
+                        autostart: self.view.autostart,
+                    });
                 }
-            }
-            WindowEvent::KeyboardInput { event: KeyEvent { logical_key, state: ElementState::Pressed, .. }, .. } => {
-                match logical_key {
-                    Key::Named(NamedKey::ArrowLeft) => {
-                        self.view.focus = Lang::De;
-                        self.window.request_redraw();
-                    }
-                    Key::Named(NamedKey::ArrowRight) | Key::Named(NamedKey::Tab) => {
-                        self.view.focus = if self.view.focus == Lang::De { Lang::En } else { Lang::De };
-                        self.window.request_redraw();
-                    }
-                    Key::Named(NamedKey::Space) => {
-                        self.view.autostart = !self.view.autostart;
-                        self.window.request_redraw();
-                    }
-                    Key::Named(NamedKey::Enter) => {
-                        return Some(Outcome::Chosen { lang: self.view.focus, autostart: self.view.autostart });
-                    }
-                    Key::Named(NamedKey::Escape) => return Some(Outcome::Closed),
-                    _ => {}
+                Some(Hit::Autostart) => {
+                    self.view.autostart = !self.view.autostart;
+                    self.window.request_redraw();
                 }
-            }
+                None => {}
+            },
+            WindowEvent::KeyboardInput {
+                event:
+                    KeyEvent {
+                        logical_key,
+                        state: ElementState::Pressed,
+                        ..
+                    },
+                ..
+            } => match logical_key {
+                Key::Named(NamedKey::ArrowLeft) => {
+                    self.view.focus = Lang::De;
+                    self.window.request_redraw();
+                }
+                Key::Named(NamedKey::ArrowRight) | Key::Named(NamedKey::Tab) => {
+                    self.view.focus = if self.view.focus == Lang::De {
+                        Lang::En
+                    } else {
+                        Lang::De
+                    };
+                    self.window.request_redraw();
+                }
+                Key::Named(NamedKey::Space) => {
+                    self.view.autostart = !self.view.autostart;
+                    self.window.request_redraw();
+                }
+                Key::Named(NamedKey::Enter) => {
+                    return Some(Outcome::Chosen {
+                        lang: self.view.focus,
+                        autostart: self.view.autostart,
+                    });
+                }
+                Key::Named(NamedKey::Escape) => return Some(Outcome::Closed),
+                _ => {}
+            },
             _ => {}
         }
         None
@@ -599,8 +690,22 @@ mod tests {
         let scale = 2.0;
         let (w, h) = ((WIDTH * scale) as usize, (HEIGHT * scale) as usize);
         let views = [
-            ("idle", View { hover: None, focus: Lang::De, autostart: true }),
-            ("hover-en", View { hover: Some(Hit::Lang(Lang::En)), focus: Lang::En, autostart: true }),
+            (
+                "idle",
+                View {
+                    hover: None,
+                    focus: Lang::De,
+                    autostart: true,
+                },
+            ),
+            (
+                "hover-en",
+                View {
+                    hover: Some(Hit::Lang(Lang::En)),
+                    focus: Lang::En,
+                    autostart: true,
+                },
+            ),
         ];
         for (name, view) in views {
             let px = render(w, h, scale, &view, &fonts);

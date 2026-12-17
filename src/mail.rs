@@ -32,7 +32,10 @@ type Session = async_imap::Session<Tls>;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AccountState {
     Connecting,
-    Online { unseen: usize, fresh: usize },
+    Online {
+        unseen: usize,
+        fresh: usize,
+    },
     Offline(String),
     /// Anmeldung abgelehnt – es wird nicht automatisch erneut versucht (Kontosperre vermeiden).
     AuthFailed(String),
@@ -50,12 +53,20 @@ pub enum Event {
     /// Kontenliste wurde (neu) geladen.
     Accounts(Vec<AccountInfo>),
     ConfigError(String),
-    State { id: String, state: AccountState },
+    State {
+        id: String,
+        state: AccountState,
+    },
     /// Neue Mail ist eingetroffen, während FlagPost läuft.
-    NewMail { id: String, name: String, count: usize, previews: Vec<MailPreview> },
+    NewMail {
+        id: String,
+        name: String,
+        count: usize,
+        previews: Vec<MailPreview>,
+    },
 }
 
-/// Absender und Betreff einer neuen Mail für die Windows-Benachrichtigung.
+/// Absender und Betreff einer neuen Mail für die Benachrichtigung.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MailPreview {
     pub from: String,
@@ -98,13 +109,21 @@ where
             let rt = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
                 Ok(rt) => rt,
                 Err(e) => {
-                    notify(Event::ConfigError(trf!("Laufzeit konnte nicht starten: {e}", "Runtime failed to start: {e}")));
+                    notify(Event::ConfigError(trf!(
+                        "Laufzeit konnte nicht starten: {e}",
+                        "Runtime failed to start: {e}"
+                    )));
                     return;
                 }
             };
             rt.block_on(manager(rx, notify));
         })
-        .map_err(|e| trf!("Hintergrund-Thread konnte nicht starten: {e}", "Background thread failed to start: {e}"))?;
+        .map_err(|e| {
+            trf!(
+                "Hintergrund-Thread konnte nicht starten: {e}",
+                "Background thread failed to start: {e}"
+            )
+        })?;
     Ok(tx)
 }
 
@@ -192,7 +211,11 @@ fn start_all(workers: &mut HashMap<String, Worker>, notify: &Notify) -> Vec<Acco
     notify(Event::Accounts(
         cfg.accounts
             .iter()
-            .map(|a| AccountInfo { id: a.id.clone(), name: a.name.clone(), open: a.open.clone() })
+            .map(|a| AccountInfo {
+                id: a.id.clone(),
+                name: a.name.clone(),
+                open: a.open.clone(),
+            })
             .collect(),
     ));
     for acc in cfg.accounts {
@@ -214,9 +237,19 @@ enum SessionError {
 }
 
 async fn account_loop(acc: Account, mut cmds: UnboundedReceiver<AccountCmd>, notify: Notify) {
-    let report = |state: AccountState| notify(Event::State { id: acc.id.clone(), state });
+    let report = |state: AccountState| {
+        notify(Event::State {
+            id: acc.id.clone(),
+            state,
+        })
+    };
     let announce = |count: usize, previews: Vec<MailPreview>| {
-        notify(Event::NewMail { id: acc.id.clone(), name: acc.name.clone(), count, previews })
+        notify(Event::NewMail {
+            id: acc.id.clone(),
+            name: acc.name.clone(),
+            count,
+            previews,
+        })
     };
     let mut acknowledged: HashSet<Uid> = HashSet::new();
     // Bereits bekannte ungelesene Mails – beim ersten Abruf wird nichts gemeldet.
@@ -227,9 +260,7 @@ async fn account_loop(acc: Account, mut cmds: UnboundedReceiver<AccountCmd>, not
         report(AccountState::Connecting);
 
         let result = match secret::get(&acc.id) {
-            Ok(pw) => {
-                run_session(&acc, &pw, &mut cmds, &report, &announce, &mut acknowledged, &mut known).await
-            }
+            Ok(pw) => run_session(&acc, &pw, &mut cmds, &report, &announce, &mut acknowledged, &mut known).await,
             Err(e) => Err(SessionError::Auth(e)),
         };
 
@@ -256,10 +287,7 @@ async fn account_loop(acc: Account, mut cmds: UnboundedReceiver<AccountCmd>, not
 }
 
 /// Wartet auf einen relevanten Befehl; `limit = None` heißt ohne Zeitlimit.
-async fn wait_for_command(
-    cmds: &mut UnboundedReceiver<AccountCmd>,
-    limit: Option<Duration>,
-) -> Option<AccountCmd> {
+async fn wait_for_command(cmds: &mut UnboundedReceiver<AccountCmd>, limit: Option<Duration>) -> Option<AccountCmd> {
     let wait = async {
         loop {
             match cmds.recv().await {
@@ -282,7 +310,10 @@ async fn with_timeout<T, E: std::fmt::Display>(
     match timeout(COMMAND_TIMEOUT, fut).await {
         Ok(Ok(v)) => Ok(v),
         Ok(Err(e)) => Err(SessionError::Other(format!("{what}: {e}"))),
-        Err(_) => Err(SessionError::Other(trf!("{what}: Zeitüberschreitung", "{what}: timed out"))),
+        Err(_) => Err(SessionError::Other(trf!(
+            "{what}: Zeitüberschreitung",
+            "{what}: timed out"
+        ))),
     }
 }
 
@@ -305,9 +336,20 @@ async fn connect(acc: &Account, password: &str) -> Result<Session, SessionError>
     let tcp = match timeout(CONNECT_TIMEOUT, TcpStream::connect((acc.host.as_str(), acc.port))).await {
         Ok(Ok(s)) => s,
         Ok(Err(e)) => {
-            return Err(SessionError::Other(trf!("{} nicht erreichbar: {}", "{} unreachable: {}", acc.host, e)))
+            return Err(SessionError::Other(trf!(
+                "{} nicht erreichbar: {}",
+                "{} unreachable: {}",
+                acc.host,
+                e
+            )))
         }
-        Err(_) => return Err(SessionError::Other(trf!("{} antwortet nicht", "{} is not responding", acc.host))),
+        Err(_) => {
+            return Err(SessionError::Other(trf!(
+                "{} antwortet nicht",
+                "{} is not responding",
+                acc.host
+            )))
+        }
     };
     let _ = tcp.set_nodelay(true);
 
@@ -325,7 +367,11 @@ async fn connect(acc: &Account, password: &str) -> Result<Session, SessionError>
             ))
         }
         Ok(Err(e)) => return Err(SessionError::Other(trf!("Begrüßung: {e}", "Greeting: {e}"))),
-        Err(_) => return Err(SessionError::Other(tr!("Begrüßung: Zeitüberschreitung", "Greeting: timed out").into())),
+        Err(_) => {
+            return Err(SessionError::Other(
+                tr!("Begrüßung: Zeitüberschreitung", "Greeting: timed out").into(),
+            ))
+        }
     }
 
     match timeout(COMMAND_TIMEOUT, client.login(&acc.username, password)).await {
@@ -336,7 +382,9 @@ async fn connect(acc: &Account, password: &str) -> Result<Session, SessionError>
             msg.trim()
         ))),
         Ok(Err((e, _))) => Err(SessionError::Other(trf!("Anmeldung: {e}", "Login: {e}"))),
-        Err(_) => Err(SessionError::Other(tr!("Anmeldung: Zeitüberschreitung", "Login: timed out").into())),
+        Err(_) => Err(SessionError::Other(
+            tr!("Anmeldung: Zeitüberschreitung", "Login: timed out").into(),
+        )),
     }
 }
 
@@ -374,7 +422,13 @@ async fn fetch_previews(session: &mut Session, uids: &[Uid]) -> Result<Vec<MailP
                 })
                 .unwrap_or_default();
             let subject = env.subject.as_ref().map(|s| decode_header(s)).unwrap_or_default();
-            Some((f.uid.unwrap_or(0), MailPreview { from: clean(&from, 60), subject: clean(&subject, 120) }))
+            Some((
+                f.uid.unwrap_or(0),
+                MailPreview {
+                    from: clean(&from, 60),
+                    subject: clean(&subject, 120),
+                },
+            ))
         })
         .collect();
     previews.sort_by_key(|p| std::cmp::Reverse(p.0));
@@ -410,8 +464,12 @@ pub async fn test_account(acc: &Account, password: &str) -> Result<usize, String
         SessionError::Auth(m) | SessionError::Other(m) => m,
     };
     let mut session = connect(acc, password).await.map_err(err)?;
-    with_timeout(tr!("Ordner öffnen", "Open folder"), session.select(&acc.mailbox)).await.map_err(err)?;
-    let unseen = with_timeout(tr!("Suche", "Search"), session.uid_search("UNSEEN")).await.map_err(err)?;
+    with_timeout(tr!("Ordner öffnen", "Open folder"), session.select(&acc.mailbox))
+        .await
+        .map_err(err)?;
+    let unseen = with_timeout(tr!("Suche", "Search"), session.uid_search("UNSEEN"))
+        .await
+        .map_err(err)?;
     let _ = timeout(Duration::from_secs(5), session.logout()).await;
     Ok(unseen.len())
 }
@@ -436,7 +494,10 @@ async fn run_session(
         // Gelesene oder gelöschte Mails aus der „gesehen“-Liste entfernen.
         acknowledged.retain(|uid| unseen.contains(uid));
         let fresh = unseen.iter().filter(|uid| !acknowledged.contains(uid)).count();
-        report(AccountState::Online { unseen: unseen.len(), fresh });
+        report(AccountState::Online {
+            unseen: unseen.len(),
+            fresh,
+        });
 
         let arrived: Vec<Uid> = match known.as_ref() {
             Some(k) => unseen.iter().copied().filter(|uid| !k.contains(uid)).collect(),
@@ -490,8 +551,14 @@ mod tests {
 
     #[test]
     fn header_decoding_and_cleaning() {
-        assert_eq!(decode_header(b"=?UTF-8?B?R3LDvMOfZSBhdXMgUGFzc2F1?="), "Grüße aus Passau");
-        assert_eq!(decode_header(b"=?ISO-8859-1?Q?Rechnung_f=FCr_Dezember?="), "Rechnung für Dezember");
+        assert_eq!(
+            decode_header(b"=?UTF-8?B?R3LDvMOfZSBhdXMgUGFzc2F1?="),
+            "Grüße aus Passau"
+        );
+        assert_eq!(
+            decode_header(b"=?ISO-8859-1?Q?Rechnung_f=FCr_Dezember?="),
+            "Rechnung für Dezember"
+        );
         assert_eq!(decode_header(b"plain subject"), "plain subject");
         assert_eq!(clean("a\r\nb\tc   d", 50), "a b c d");
         assert_eq!(clean("abcdef", 4), "abc…");

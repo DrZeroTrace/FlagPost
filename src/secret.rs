@@ -1,4 +1,10 @@
-//! Passwortspeicher: Windows-Anmeldeinformationsverwaltung (über `keyring`).
+//! Passwortspeicher des Systems (über `keyring`): Windows-Anmeldeinformationsverwaltung
+//! bzw. Secret Service unter Linux (GNOME-Schlüsselbund, KWallet).
+
+#[cfg(windows)]
+pub const STORE_NAME: &str = "Windows Credential Manager";
+#[cfg(not(windows))]
+pub const STORE_NAME: &str = "system keyring (Secret Service)";
 
 use crate::{tr, trf};
 
@@ -20,14 +26,20 @@ pub fn get(account_id: &str) -> Result<String, String> {
 }
 
 pub fn set(account_id: &str, password: &str) -> Result<(), String> {
-    entry(account_id)?
-        .set_password(password)
-        .map_err(|e| trf!("Passwort konnte nicht gespeichert werden: {e}", "Could not save password: {e}"))
+    entry(account_id)?.set_password(password).map_err(|e| {
+        trf!(
+            "Passwort konnte nicht gespeichert werden: {e}",
+            "Could not save password: {e}"
+        )
+    })
 }
 
 pub fn delete(account_id: &str) -> Result<(), String> {
     match entry(account_id)?.delete_credential() {
         Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-        Err(e) => Err(trf!("Passwort konnte nicht gelöscht werden: {e}", "Could not delete password: {e}")),
+        Err(e) => Err(trf!(
+            "Passwort konnte nicht gelöscht werden: {e}",
+            "Could not delete password: {e}"
+        )),
     }
 }

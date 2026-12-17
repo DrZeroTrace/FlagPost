@@ -50,9 +50,15 @@ impl Provider {
 pub enum Detection {
     Known(&'static Provider),
     /// Eigene Domain bei einem bekannten Anbieter (über MX erkannt).
-    ViaMx { provider: &'static Provider, mx_host: String },
+    ViaMx {
+        provider: &'static Provider,
+        mx_host: String,
+    },
     /// Hoster, bei dem der IMAP-Server dem MX-Server entspricht (z. B. ALL-INKL, netcup).
-    MxHost { hoster: &'static str, host: String },
+    MxHost {
+        hoster: &'static str,
+        host: String,
+    },
     Unknown,
 }
 
@@ -376,10 +382,16 @@ pub fn by_mx(mx_hosts: &[String]) -> Detection {
             .filter(|(_, suffix)| host_matches(host, suffix))
             .max_by_key(|(_, suffix)| suffix.len());
         if let Some((provider, _)) = best {
-            return Detection::ViaMx { provider, mx_host: host.clone() };
+            return Detection::ViaMx {
+                provider,
+                mx_host: host.clone(),
+            };
         }
         if let Some((_, hoster)) = MX_IS_IMAP.iter().find(|(s, _)| host_matches(host, s)) {
-            return Detection::MxHost { hoster, host: host.clone() };
+            return Detection::MxHost {
+                hoster,
+                host: host.clone(),
+            };
         }
     }
     Detection::Unknown
@@ -387,8 +399,12 @@ pub fn by_mx(mx_hosts: &[String]) -> Detection {
 
 /// MX-Einträge einer Domain, sortiert nach Priorität. Leer bei Fehler.
 pub async fn mx_hosts(domain: &str) -> Vec<String> {
-    let Ok(builder) = TokioResolver::builder_tokio() else { return Vec::new() };
-    let Ok(resolver) = builder.build() else { return Vec::new() };
+    let Ok(builder) = TokioResolver::builder_tokio() else {
+        return Vec::new();
+    };
+    let Ok(resolver) = builder.build() else {
+        return Vec::new();
+    };
     let Ok(Ok(lookup)) = tokio::time::timeout(Duration::from_secs(6), resolver.mx_lookup(domain)).await else {
         return Vec::new();
     };
@@ -410,7 +426,9 @@ pub async fn mx_hosts(domain: &str) -> Vec<String> {
 
 /// Vollständige Erkennung für eine E-Mail-Adresse.
 pub async fn detect(email: &str) -> Detection {
-    let Some(domain) = domain_of(email) else { return Detection::Unknown };
+    let Some(domain) = domain_of(email) else {
+        return Detection::Unknown;
+    };
     if let Some(p) = by_domain(&domain) {
         return Detection::Known(p);
     }
@@ -451,7 +469,13 @@ mod tests {
         let d = by_mx(&["smtpin.rzone.de".into()]);
         assert_eq!(name(&d), "STRATO");
         let d = by_mx(&["w0123456.kasserver.com".into()]);
-        assert_eq!(d, Detection::MxHost { hoster: "ALL-INKL", host: "w0123456.kasserver.com".into() });
+        assert_eq!(
+            d,
+            Detection::MxHost {
+                hoster: "ALL-INKL",
+                host: "w0123456.kasserver.com".into()
+            }
+        );
         assert_eq!(by_mx(&["mail.example.org".into()]), Detection::Unknown);
         // keine Teilwort-Treffer
         assert_eq!(by_mx(&["notionos.de".into()]), Detection::Unknown);
@@ -481,8 +505,17 @@ mod live {
     #[test]
     #[ignore = "benötigt Internet"]
     fn live_mx() {
-        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-        for email in ["x@donkload.org", "x@gmx.de", "x@posteo.de", "x@heise.de", "x@spiegel.de"] {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        for email in [
+            "x@donkload.org",
+            "x@gmx.de",
+            "x@posteo.de",
+            "x@heise.de",
+            "x@spiegel.de",
+        ] {
             let d = rt.block_on(super::detect(email));
             let hosts = rt.block_on(super::mx_hosts(email.split('@').nth(1).unwrap()));
             println!("{email:20} → {d:?}  MX={hosts:?}");

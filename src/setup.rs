@@ -36,7 +36,9 @@ fn menu_loop() -> Result<(), String> {
             )
         );
 
-        let Some(choice) = prompt(tr!("Auswahl", "Choice"), "")? else { return Ok(()) };
+        let Some(choice) = prompt(tr!("Auswahl", "Choice"), "")? else {
+            return Ok(());
+        };
         // Beide Tastenbelegungen funktionieren immer, egal welche Sprache aktiv ist.
         match choice.to_ascii_lowercase().as_str() {
             "n" => add_account(&mut cfg)?,
@@ -80,17 +82,28 @@ fn print_provider(p: &Provider, via_mx: Option<&str>) {
     match via_mx {
         Some(mx) => println!(
             "\n  {}",
-            trf!("Erkannt: {name} (eigene Domain, Mailserver {mx})", "Detected: {name} (custom domain, mail server {mx})")
+            trf!(
+                "Erkannt: {name} (eigene Domain, Mailserver {mx})",
+                "Detected: {name} (custom domain, mail server {mx})"
+            )
         ),
         None => println!("\n  {}", trf!("Erkannt: {name}", "Detected: {name}")),
     }
-    println!("  {}  {}:{}  SSL/TLS", tr!("Posteingang (IMAP):", "Incoming (IMAP):  "), p.imap.0, p.imap.1);
+    println!(
+        "  {}  {}:{}  SSL/TLS",
+        tr!("Posteingang (IMAP):", "Incoming (IMAP):  "),
+        p.imap.0,
+        p.imap.1
+    );
     println!(
         "  {}  {}:{}  {}",
         tr!("Postausgang (SMTP):", "Outgoing (SMTP):  "),
         p.smtp.0,
         p.smtp.1,
-        tr!("(nur zur Info – FlagPost sendet keine E-Mails)", "(for reference only – FlagPost never sends mail)")
+        tr!(
+            "(nur zur Info – FlagPost sendet keine E-Mails)",
+            "(for reference only – FlagPost never sends mail)"
+        )
     );
     println!("  {}  {}", tr!("Webmail:           ", "Webmail:          "), p.webmail);
     if !p.note().is_empty() {
@@ -101,7 +114,9 @@ fn print_provider(p: &Provider, via_mx: Option<&str>) {
 fn add_account(cfg: &mut Config) -> Result<(), String> {
     clear();
     println!("{}\n-----------\n", tr!("Neues Konto", "New account"));
-    let Some(username) = prompt_required(tr!("E-Mail-Adresse", "E-mail address"), "")? else { return Ok(()) };
+    let Some(username) = prompt_required(tr!("E-Mail-Adresse", "E-mail address"), "")? else {
+        return Ok(());
+    };
     let username = username.trim().to_owned();
 
     let mut acc = Account {
@@ -114,7 +129,10 @@ fn add_account(cfg: &mut Config) -> Result<(), String> {
         open: String::new(),
     };
 
-    print!("{} ", tr!("Suche Servereinstellungen …", "Looking up server settings …"));
+    print!(
+        "{} ",
+        tr!("Suche Servereinstellungen …", "Looking up server settings …")
+    );
     let _ = io::stdout().flush();
     let detection = runtime()?.block_on(providers::detect(&acc.username));
     println!("{}", tr!("fertig.", "done."));
@@ -144,9 +162,15 @@ fn add_account(cfg: &mut Config) -> Result<(), String> {
         Detection::MxHost { hoster, host } => {
             println!(
                 "\n  {}",
-                trf!("Erkannt: {hoster} (eigene Domain)", "Detected: {hoster} (custom domain)")
+                trf!(
+                    "Erkannt: {hoster} (eigene Domain)",
+                    "Detected: {hoster} (custom domain)"
+                )
             );
-            println!("  {}  {host}:{DEFAULT_PORT}  SSL/TLS", tr!("Posteingang (IMAP):", "Incoming (IMAP):  "));
+            println!(
+                "  {}  {host}:{DEFAULT_PORT}  SSL/TLS",
+                tr!("Posteingang (IMAP):", "Incoming (IMAP):  ")
+            );
             acc.host = host;
             acc.name = hoster.to_owned();
             quick = confirm_yes(tr!("\nEinstellungen übernehmen?", "\nUse these settings?"))?;
@@ -189,7 +213,9 @@ fn add_account(cfg: &mut Config) -> Result<(), String> {
             )
         );
     }
-    let Some(password) = prompt_password(false)? else { return Ok(()) };
+    let Some(password) = prompt_password(false)? else {
+        return Ok(());
+    };
 
     if !report_test(&acc, &password) && !confirm(tr!("Trotzdem speichern?", "Save anyway?"))? {
         return Ok(());
@@ -216,8 +242,10 @@ fn edit_account(cfg: &mut Config, idx: usize) -> Result<(), String> {
         )
     );
     let mut acc = cfg.accounts[idx].clone();
-    let Some(username) =
-        prompt_required(tr!("E-Mail-Adresse / Benutzername", "E-mail address / user name"), &acc.username)?
+    let Some(username) = prompt_required(
+        tr!("E-Mail-Adresse / Benutzername", "E-mail address / user name"),
+        &acc.username,
+    )?
     else {
         return Ok(());
     };
@@ -246,7 +274,10 @@ fn edit_account(cfg: &mut Config, idx: usize) -> Result<(), String> {
 
 fn delete_account(cfg: &mut Config, idx: usize) -> Result<(), String> {
     let name = cfg.accounts[idx].name.clone();
-    if !confirm(&trf!("Konto „{name}“ wirklich entfernen?", "Really remove account “{name}”?"))? {
+    if !confirm(&trf!(
+        "Konto „{name}“ wirklich entfernen?",
+        "Really remove account “{name}”?"
+    ))? {
         return Ok(());
     }
     let acc = cfg.accounts.remove(idx);
@@ -259,7 +290,9 @@ fn delete_account(cfg: &mut Config, idx: usize) -> Result<(), String> {
 
 /// Fragt Server, Port, Ordner, Anzeigename und Öffnen-Ziel ab. `false` = abgebrochen.
 fn ask_fields(acc: &mut Account, number: usize) -> Result<bool, String> {
-    let Some(host) = prompt_required(tr!("IMAP-Server", "IMAP server"), &acc.host)? else { return Ok(false) };
+    let Some(host) = prompt_required(tr!("IMAP-Server", "IMAP server"), &acc.host)? else {
+        return Ok(false);
+    };
     acc.host = host
         .trim()
         .trim_start_matches("imaps://")
@@ -268,7 +301,9 @@ fn ask_fields(acc: &mut Account, number: usize) -> Result<bool, String> {
         .to_ascii_lowercase();
 
     loop {
-        let Some(port) = prompt("Port (SSL/TLS)", &acc.port.to_string())? else { return Ok(false) };
+        let Some(port) = prompt("Port (SSL/TLS)", &acc.port.to_string())? else {
+            return Ok(false);
+        };
         match port.parse::<u16>() {
             Ok(p) if p > 0 => {
                 acc.port = p;
@@ -276,15 +311,24 @@ fn ask_fields(acc: &mut Account, number: usize) -> Result<bool, String> {
             }
             _ => println!(
                 "  {}",
-                tr!("Bitte eine Zahl zwischen 1 und 65535 eingeben.", "Please enter a number between 1 and 65535.")
+                tr!(
+                    "Bitte eine Zahl zwischen 1 und 65535 eingeben.",
+                    "Please enter a number between 1 and 65535."
+                )
             ),
         }
     }
 
-    let Some(mailbox) = prompt_required(tr!("Ordner", "Folder"), &acc.mailbox)? else { return Ok(false) };
+    let Some(mailbox) = prompt_required(tr!("Ordner", "Folder"), &acc.mailbox)? else {
+        return Ok(false);
+    };
     acc.mailbox = mailbox;
 
-    let default_name = if acc.name.is_empty() { default_name(acc, number) } else { acc.name.clone() };
+    let default_name = if acc.name.is_empty() {
+        default_name(acc, number)
+    } else {
+        acc.name.clone()
+    };
     let Some(name) = prompt_required(tr!("Anzeigename im Menü", "Display name in menu"), &default_name)? else {
         return Ok(false);
     };
@@ -307,7 +351,9 @@ fn ask_fields(acc: &mut Account, number: usize) -> Result<bool, String> {
         )
     );
     loop {
-        let Some(open) = prompt(tr!("Öffnen", "Open"), &default_open)? else { return Ok(false) };
+        let Some(open) = prompt(tr!("Öffnen", "Open"), &default_open)? else {
+            return Ok(false);
+        };
         if open.is_empty() || crate::platform::is_safe_open_target(&open) {
             acc.open = open;
             break;
@@ -348,7 +394,13 @@ fn default_name(acc: &Account, number: usize) -> String {
 /// Führt den Verbindungstest aus und gibt das Ergebnis aus. `true` = erfolgreich.
 fn report_test(acc: &Account, password: &str) -> bool {
     let (host, port) = (&acc.host, acc.port);
-    print!("\n{} ", trf!("Teste Verbindung zu {host}:{port} …", "Testing connection to {host}:{port} …"));
+    print!(
+        "\n{} ",
+        trf!(
+            "Teste Verbindung zu {host}:{port} …",
+            "Testing connection to {host}:{port} …"
+        )
+    );
     let _ = io::stdout().flush();
     let rt = match runtime() {
         Ok(rt) => rt,
@@ -362,13 +414,19 @@ fn report_test(acc: &Account, password: &str) -> bool {
             let mailbox = &acc.mailbox;
             println!(
                 "{}",
-                trf!("OK – {n} ungelesene E-Mail(s) in „{mailbox}“.", "OK – {n} unread message(s) in “{mailbox}”.")
+                trf!(
+                    "OK – {n} ungelesene E-Mail(s) in „{mailbox}“.",
+                    "OK – {n} unread message(s) in “{mailbox}”."
+                )
             );
             true
         }
         Err(e) => {
             println!("{}\n  {e}", tr!("fehlgeschlagen.", "failed."));
-            if let Some(p) = providers::PROVIDERS.iter().find(|p| p.imap.0 == acc.host && !p.note().is_empty()) {
+            if let Some(p) = providers::PROVIDERS
+                .iter()
+                .find(|p| p.imap.0 == acc.host && !p.note().is_empty())
+            {
                 println!("  {} {}", tr!("Hinweis:", "Note:"), p.note());
             }
             false
@@ -385,7 +443,9 @@ fn pick(cfg: &Config) -> Result<Option<usize>, String> {
         }
         1 => Ok(Some(0)),
         n => {
-            let Some(s) = prompt(&trf!("Nummer (1–{n})", "Number (1–{n})"), "")? else { return Ok(None) };
+            let Some(s) = prompt(&trf!("Nummer (1–{n})", "Number (1–{n})"), "")? else {
+                return Ok(None);
+            };
             Ok(s.parse::<usize>().ok().filter(|i| (1..=n).contains(i)).map(|i| i - 1))
         }
     }

@@ -15,6 +15,7 @@ mod platform;
 mod providers;
 mod secret;
 mod setup;
+mod tray;
 
 fn main() {
     // Gespeicherte Sprache übernehmen (fehlt sie, fragt das Tray-Programm beim Start).
@@ -37,6 +38,9 @@ fn main() {
     };
 
     if let Err(e) = app::run() {
-        platform::error_box(&trf!("FlagPost konnte nicht starten:\n{e}", "FlagPost failed to start:\n{e}"));
+        platform::error_box(&trf!(
+            "FlagPost konnte nicht starten:\n{e}",
+            "FlagPost failed to start:\n{e}"
+        ));
     }
 }

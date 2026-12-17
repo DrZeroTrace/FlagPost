@@ -1,14 +1,14 @@
 <p align="center">
-  <img src="docs/banner.png" alt="FlagPost — multi-account mail notifier for Windows, written in Rust" width="100%">
+  <img src="docs/banner.png" alt="FlagPost — multi-account mail notifier for Windows and Linux, written in Rust" width="100%">
 </p>
 
 <p align="center">
   <b>A flag in your taskbar the moment new mail lands.</b><br>
-  Lightweight Windows tray notifier for any number of IMAP accounts.
+  Lightweight tray notifier for Windows and Linux, for any number of IMAP accounts.
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6" alt="Platform: Windows 10 | 11">
+  <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20%7C%20Linux-0078D6" alt="Platform: Windows 10 | 11 | Linux">
   <img src="https://img.shields.io/badge/built%20with-Rust-DEA584" alt="Built with Rust">
   <img src="https://img.shields.io/badge/license-MIT-00F5A0" alt="License: MIT">
 </p>
@@ -36,17 +36,21 @@ Most mail clients are heavy, noisy or want to live in the foreground. FlagPost d
 - **Auto-configuration** — type your e-mail address and FlagPost fills in server, port and webmail for 20+ providers. Custom domains are detected through their DNS MX record (IONOS, STRATO, Google Workspace, ALL-INKL, netcup …).
 - **Secure by design**
   - TLS-only connections (port 993) — plaintext IMAP is never used
-  - Passwords stored in the **Windows Credential Manager**, never in a file
+  - Passwords stored in the system keyring — **Windows Credential Manager** or **GNOME Keyring / KWallet** on Linux — never in a file
   - No telemetry, no tracking, no cloud
   - Read-only: FlagPost never changes, moves or deletes your mail
 - **Desktop notifications** — sender and subject the moment a message arrives; click to open the inbox.
-- **Sound on new mail** — uses the Windows “new mail” sound; can be switched off.
+- **Sound on new mail** — uses the system “new mail” sound; can be switched off.
 - **One-click inbox** — left-click opens your webmail or mail client and resets the flag.
 - **Tiny footprint** — native Rust binary, no runtime, no Electron, a few MB of RAM.
 - **Autostart** — optional, per user, no admin rights required.
+- **Windows and Linux** — same features on both; on Linux the flag lives in any tray that supports StatusNotifierItem (Cinnamon, KDE, XFCE, MATE, Budgie, GNOME with the AppIndicator extension).
 - **English & German** — pick your language on first launch, switch anytime from the menu.
 
 ## Installation
+
+- **Windows:** [Option A](#option-a--download-recommended) (download) or [Option B](#option-b--build-from-source) (build)
+- **Linux:** [Option C](#option-c--linux-package-mint--ubuntu--debian) (package) or [Option D](#option-d--linux-build-from-source) (build)
 
 ### Option A — Download (recommended)
 
@@ -93,15 +97,56 @@ No installer, no admin rights, no dependencies — it's a single portable file.
 > **Windows 11 tip:** new tray icons start hidden behind the `^` overflow arrow. To keep the flag visible, go to
 > *Settings → Personalization → Taskbar → Other system tray icons* and switch **FlagPost** on.
 
+### Option C — Linux package (Mint · Ubuntu · Debian)
+
+1. Download `flagpost_<version>_amd64.deb` from **[Releases](https://github.com/DrZeroTrace/FlagPost/releases/latest)**.
+2. Double-click it, or install it in a terminal:
+
+   ```bash
+   sudo apt install ./flagpost_*_amd64.deb
+   ```
+
+3. Start **FlagPost** from the application menu (or run `flagpost`) and pick your language.
+
+The package pulls in everything it needs. Passwords go to the desktop keyring (GNOME Keyring on Mint and Ubuntu, KWallet on KDE).
+
+<p align="center">
+  <img src="docs/linux.png" alt="FlagPost on Linux: tray icon, menu and notification" width="820">
+</p>
+
+### Option D — Linux: build from source
+
+1. Install the tools once:
+
+   ```bash
+   sudo apt install -y build-essential pkg-config libdbus-1-dev git curl
+   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+   source "$HOME/.cargo/env"
+   ```
+
+   Fedora: `sudo dnf install gcc pkgconf-pkg-config dbus-devel git` · Arch: `sudo pacman -S base-devel dbus git`
+
+2. Get the source and build:
+
+   ```bash
+   git clone https://github.com/DrZeroTrace/FlagPost.git
+   cd FlagPost
+   ./build.sh          # → ./flagpost
+   ./build.sh deb      # optional: also build the .deb package
+   ```
+
+> **GNOME (vanilla):** GNOME hides tray icons by default. Ubuntu already ships the AppIndicator extension; on other
+> distributions install *AppIndicator and KStatusNotifierItem Support* from extensions.gnome.org.
+
 ## First launch
 
-On the first start FlagPost asks for your language — just click a flag. **Start with Windows** is pre-selected, so FlagPost will be there after every reboot.
+On the first start FlagPost asks for your language — just click a flag. **Start with Windows** (Linux: **Start at login**) is pre-selected, so FlagPost will be there after every reboot.
 
 <p align="center">
   <img src="docs/language-picker.png" alt="Language selection on first launch" width="560">
 </p>
 
-You can change both later: right-click the flag → **Sprache / Language** or **Start with Windows**.
+You can change both later: right-click the flag → **Sprache / Language** or **Start with Windows** / **Start at login**.
 
 > Autostart points to where `FlagPost.exe` lives. Put it in a permanent folder (e.g. `C:\Tools\FlagPost\`) before the first launch.
 
@@ -165,6 +210,8 @@ Server, port, folder and the page opened on click can be changed under **Advance
 
 ## Files & privacy
 
+**Windows**
+
 | What | Where |
 |---|---|
 | Account list (no passwords) | `%APPDATA%\Dr.ZeroTrace\FlagPost\config.toml` |
@@ -172,9 +219,20 @@ Server, port, folder and the page opened on click can be changed under **Advance
 | Autostart entry | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` → `Dr.ZeroTrace FlagPost` |
 | Notification registration | `HKCU\Software\Classes\AppUserModelId\DrZeroTrace.FlagPost` and `%LOCALAPPDATA%\Dr.ZeroTrace\FlagPost\flagpost.png` |
 
+**Linux**
+
+| What | Where |
+|---|---|
+| Account list (no passwords) | `~/.config/Dr.ZeroTrace/FlagPost/config.toml` |
+| Passwords | Desktop keyring (Secret Service) → entries for `DrZeroTrace.FlagPost` — visible in *Passwords and Keys* (Seahorse) |
+| Autostart entry | `~/.config/autostart/flagpost.desktop` |
+| Notification icon | `~/.local/share/Dr.ZeroTrace/FlagPost/flagpost.png` |
+
 FlagPost only ever talks to the IMAP servers you configure and to your DNS resolver (for provider detection). Nothing else.
 
 ## Uninstall
+
+**Windows**
 
 1. Right-click the flag → uncheck **Start with Windows** → **Quit**.
 2. Delete `FlagPost.exe` (or the whole project folder).
@@ -182,6 +240,12 @@ FlagPost only ever talks to the IMAP servers you configure and to your DNS resol
    - delete the folder `%APPDATA%\Dr.ZeroTrace\FlagPost`
    - remove the `DrZeroTrace.FlagPost` entries from the Windows Credential Manager
    - delete `%LOCALAPPDATA%\Dr.ZeroTrace\FlagPost` and the registry key `HKCU\Software\Classes\AppUserModelId\DrZeroTrace.FlagPost`
+
+**Linux**
+
+1. Right-click the flag → uncheck **Start at login** → **Quit**.
+2. `sudo apt remove flagpost` (or delete the self-built `flagpost` file).
+3. Optional cleanup: `rm -rf ~/.config/Dr.ZeroTrace/FlagPost ~/.local/share/Dr.ZeroTrace/FlagPost` and remove the `DrZeroTrace.FlagPost` entries in *Passwords and Keys*.
 
 ## Language
 

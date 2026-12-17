@@ -1,9 +1,9 @@
 [package]
 name = "flagpost"
-version = "1.2.0"
+version = "1.3.0"
 edition = "2021"
 authors = ["Dr.ZeroTrace"]
-description = "Zeigt neue E-Mails als rote Fahne im Infobereich der Taskleiste an"
+description = "Shows new e-mail as a flag in the system tray"
 license = "MIT"
 publish = false
 
@@ -17,7 +17,6 @@ tokio = { version = "1", features = ["rt", "net", "time", "sync", "macros", "io-
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
 webpki-roots = "1"
 futures = "0.3"
-tray-icon = "0.28"
 winit = "0.30"
 serde = { version = "1", features = ["derive"] }
 toml = "1"
@@ -25,9 +24,9 @@ rpassword = "7"
 hickory-resolver = "0.26"
 softbuffer = "0.4"
 ab_glyph = "0.2"
-eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts", "x11"] }
+eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts", "x11", "wayland"] }
 rfc2047-decoder = "1"
-keyring = { version = "3", features = ["windows-native", "linux-native"] }
+keyring = { version = "3", features = ["windows-native", "sync-secret-service", "crypto-rust"] }
 
 windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
@@ -41,14 +40,50 @@ windows-sys = { version = "0.101", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
+[target.'cfg(any(windows, mf_win_check))'.dependencies]
+tray-icon = "0.28"
+
 [target.'cfg(windows)'.dependencies]
 tauri-winrt-notification = "0.8"
+
+[target.'cfg(all(unix, not(mf_win_check)))'.dependencies]
+ksni = { version = "0.3", default-features = false, features = ["tokio", "blocking"] }
+
+[target.'cfg(unix)'.dependencies]
+notify-rust = { version = "4", default-features = false, features = ["z"] }
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(mf_win_check)"] }
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"
+
+[package.metadata.deb]
+name = "flagpost"
+maintainer = "Dr.ZeroTrace <dr.zerotrace@proton.me>"
+copyright = "2026, Dr.ZeroTrace"
+license-file = ["LICENSE", "0"]
+section = "mail"
+priority = "optional"
+extended-description = """\
+FlagPost watches one or more IMAP mailboxes and shows a flag in the system tray: \
+green when everything is read, red when new mail arrives. Desktop notifications, \
+sound, automatic provider detection and passwords in the system keyring."""
+depends = "$auto, libgl1, libegl1, libx11-6, libxcursor1, libxrandr2, libxi6, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0"
+recommends = "gnome-keyring | kwalletmanager | keepassxc, xdg-utils, zenity, libcanberra-gtk3-module"
+assets = [
+    ["target/release/FlagPost", "usr/bin/flagpost", "755"],
+    ["assets/linux/flagpost.desktop", "usr/share/applications/flagpost.desktop", "644"],
+    ["assets/linux/icons/16/flagpost.png", "usr/share/icons/hicolor/16x16/apps/flagpost.png", "644"],
+    ["assets/linux/icons/22/flagpost.png", "usr/share/icons/hicolor/22x22/apps/flagpost.png", "644"],
+    ["assets/linux/icons/24/flagpost.png", "usr/share/icons/hicolor/24x24/apps/flagpost.png", "644"],
+    ["assets/linux/icons/32/flagpost.png", "usr/share/icons/hicolor/32x32/apps/flagpost.png", "644"],
+    ["assets/linux/icons/48/flagpost.png", "usr/share/icons/hicolor/48x48/apps/flagpost.png", "644"],
+    ["assets/linux/icons/64/flagpost.png", "usr/share/icons/hicolor/64x64/apps/flagpost.png", "644"],
+    ["assets/linux/icons/128/flagpost.png", "usr/share/icons/hicolor/128x128/apps/flagpost.png", "644"],
+    ["assets/linux/icons/256/flagpost.png", "usr/share/icons/hicolor/256x256/apps/flagpost.png", "644"],
+    ["README.md", "usr/share/doc/flagpost/README.md", "644"],
+]
 
 [profile.release]
 opt-level = 3

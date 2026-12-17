@@ -29,8 +29,14 @@ pub const HEIGHT: f32 = 660.0;
 
 /// Ergebnis einer Hintergrundaufgabe (Anbieter-Erkennung oder Verbindungstest).
 enum JobResult {
-    Detected { email: String, detection: Detection },
-    Tested { result: Result<usize, String>, then_save: bool },
+    Detected {
+        email: String,
+        detection: Detection,
+    },
+    Tested {
+        result: Result<usize, String>,
+        then_save: bool,
+    },
 }
 
 #[derive(Clone, PartialEq)]
@@ -61,7 +67,11 @@ struct Form {
 
 impl Form {
     fn new_account() -> Form {
-        Form { port: DEFAULT_PORT.to_string(), mailbox: DEFAULT_MAILBOX.into(), ..Form::default() }
+        Form {
+            port: DEFAULT_PORT.to_string(),
+            mailbox: DEFAULT_MAILBOX.into(),
+            ..Form::default()
+        }
     }
 
     fn from_account(acc: &Account) -> Form {
@@ -129,7 +139,11 @@ impl Form {
                 (host.clone(), DEFAULT_PORT, String::new(), (*hoster).to_owned())
             }
             Detection::Unknown => {
-                let domain = self.email.rsplit_once('@').map(|(_, d)| d.to_ascii_lowercase()).unwrap_or_default();
+                let domain = self
+                    .email
+                    .rsplit_once('@')
+                    .map(|(_, d)| d.to_ascii_lowercase())
+                    .unwrap_or_default();
                 (format!("imap.{domain}"), DEFAULT_PORT, String::new(), String::new())
             }
         };
@@ -162,7 +176,11 @@ impl AccountsApp {
             Ok(c) => (c, None),
             Err(e) => (Config::default(), Some(e)),
         };
-        let form = cfg.accounts.first().map(Form::from_account).unwrap_or_else(Form::new_account);
+        let form = cfg
+            .accounts
+            .first()
+            .map(Form::from_account)
+            .unwrap_or_else(Form::new_account);
         AccountsApp {
             cfg,
             form,
@@ -228,7 +246,10 @@ impl AccountsApp {
             self.form.password.clone()
         };
         let (host, port) = (acc.host.clone(), acc.port);
-        self.status = Status::Busy(trf!("Teste Verbindung zu {host}:{port} …", "Testing connection to {host}:{port} …"));
+        self.status = Status::Busy(trf!(
+            "Teste Verbindung zu {host}:{port} …",
+            "Testing connection to {host}:{port} …"
+        ));
         let tx = self.tx.clone();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
@@ -285,7 +306,9 @@ impl AccountsApp {
     }
 
     fn delete(&mut self) {
-        let Some(id) = self.form.editing.clone() else { return };
+        let Some(id) = self.form.editing.clone() else {
+            return;
+        };
         let mut cfg = self.cfg.clone();
         cfg.accounts.retain(|a| a.id != id);
         match config::save(&cfg) {
@@ -293,7 +316,12 @@ impl AccountsApp {
                 let _ = secret::delete(&id);
                 let name = self.form.name.clone();
                 self.cfg = cfg;
-                self.form = self.cfg.accounts.first().map(Form::from_account).unwrap_or_else(Form::new_account);
+                self.form = self
+                    .cfg
+                    .accounts
+                    .first()
+                    .map(Form::from_account)
+                    .unwrap_or_else(Form::new_account);
                 self.status = Status::Ok(trf!("„{name}“ entfernt.", "“{name}” removed."));
             }
             Err(e) => self.status = Status::Error(e),
@@ -345,7 +373,11 @@ impl AccountsApp {
             ui.add_space(6.0);
             ui.vertical(|ui| {
                 ui.label(RichText::new("FlagPost").size(21.0).strong().color(TEXT));
-                ui.label(RichText::new(tr!("Konten verwalten", "Manage accounts")).size(13.0).color(MUTED));
+                ui.label(
+                    RichText::new(tr!("Konten verwalten", "Manage accounts"))
+                        .size(13.0)
+                        .color(MUTED),
+                );
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.label(RichText::new("Dr.ZeroTrace").size(12.0).color(DIM));
@@ -362,48 +394,62 @@ impl AccountsApp {
             ui.label(RichText::new(e).color(ERR).size(12.0));
         }
         let mut select: Option<usize> = None;
-        egui::ScrollArea::vertical().max_height(ui.available_height() - 52.0).show(ui, |ui| {
-            for (i, acc) in self.cfg.accounts.iter().enumerate() {
-                let selected = self.form.editing.as_deref() == Some(acc.id.as_str());
-                let frame = egui::Frame::new()
-                    .fill(if selected { CARD_HOVER } else { CARD })
-                    .stroke(Stroke::new(if selected { 1.5 } else { 1.0 }, if selected { ACCENT } else { BORDER }))
-                    .corner_radius(CornerRadius::same(10))
-                    .inner_margin(Margin::symmetric(10, 9));
-                let resp = frame
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.horizontal(|ui| {
-                            let tex = if selected { &red } else { &green };
-                            ui.add(egui::Image::new(tex).fit_to_exact_size(Vec2::splat(22.0)));
-                            ui.vertical(|ui| {
-                                ui.add(egui::Label::new(RichText::new(&acc.name).color(TEXT).strong()).truncate());
-                                ui.add(egui::Label::new(RichText::new(&acc.username).color(MUTED).size(12.0)).truncate());
+        egui::ScrollArea::vertical()
+            .max_height(ui.available_height() - 52.0)
+            .show(ui, |ui| {
+                for (i, acc) in self.cfg.accounts.iter().enumerate() {
+                    let selected = self.form.editing.as_deref() == Some(acc.id.as_str());
+                    let frame = egui::Frame::new()
+                        .fill(if selected { CARD_HOVER } else { CARD })
+                        .stroke(Stroke::new(
+                            if selected { 1.5 } else { 1.0 },
+                            if selected { ACCENT } else { BORDER },
+                        ))
+                        .corner_radius(CornerRadius::same(10))
+                        .inner_margin(Margin::symmetric(10, 9));
+                    let resp = frame
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.horizontal(|ui| {
+                                let tex = if selected { &red } else { &green };
+                                ui.add(egui::Image::new(tex).fit_to_exact_size(Vec2::splat(22.0)));
+                                ui.vertical(|ui| {
+                                    ui.add(egui::Label::new(RichText::new(&acc.name).color(TEXT).strong()).truncate());
+                                    ui.add(
+                                        egui::Label::new(RichText::new(&acc.username).color(MUTED).size(12.0))
+                                            .truncate(),
+                                    );
+                                });
                             });
-                        });
-                    })
-                    .response
-                    .interact(egui::Sense::click());
-                if resp.clicked() {
-                    select = Some(i);
+                        })
+                        .response
+                        .interact(egui::Sense::click());
+                    if resp.clicked() {
+                        select = Some(i);
+                    }
+                    ui.add_space(6.0);
                 }
-                ui.add_space(6.0);
-            }
-            if self.cfg.accounts.is_empty() {
-                ui.label(RichText::new(tr!("Noch kein Konto eingerichtet.", "No account set up yet.")).color(MUTED));
-            }
-        });
+                if self.cfg.accounts.is_empty() {
+                    ui.label(
+                        RichText::new(tr!("Noch kein Konto eingerichtet.", "No account set up yet.")).color(MUTED),
+                    );
+                }
+            });
         if let Some(i) = select {
             self.form = Form::from_account(&self.cfg.accounts[i]);
             self.status = Status::Idle;
             self.confirm_delete = false;
         }
         ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
-            let add = egui::Button::new(RichText::new(tr!("+  Konto hinzufügen", "+  Add account")).color(ACCENT).strong())
-                .fill(ACCENT_DARK)
-                .stroke(Stroke::new(1.0, ACCENT))
-                .corner_radius(CornerRadius::same(8))
-                .min_size(Vec2::new(ui.available_width(), 36.0));
+            let add = egui::Button::new(
+                RichText::new(tr!("+  Konto hinzufügen", "+  Add account"))
+                    .color(ACCENT)
+                    .strong(),
+            )
+            .fill(ACCENT_DARK)
+            .stroke(Stroke::new(1.0, ACCENT))
+            .corner_radius(CornerRadius::same(8))
+            .min_size(Vec2::new(ui.available_width(), 36.0));
             if ui.add(add).clicked() {
                 self.form = Form::new_account();
                 self.status = Status::Idle;
@@ -436,7 +482,13 @@ impl AccountsApp {
         ui.label(RichText::new(title).size(18.0).strong().color(TEXT));
         ui.add_space(12.0);
 
-        let email = Self::field(ui, tr!("E-Mail-Adresse", "E-mail address"), &mut self.form.email, "name@example.com", false);
+        let email = Self::field(
+            ui,
+            tr!("E-Mail-Adresse", "E-mail address"),
+            &mut self.form.email,
+            "name@example.com",
+            false,
+        );
         if email.lost_focus() || (email.changed() && self.form.email.contains('@') && self.form.email.contains('.')) {
             self.spawn_detect(&ctx);
         }
@@ -461,7 +513,9 @@ impl AccountsApp {
                         if !p.help_url.is_empty() {
                             ui.add_space(4.0);
                             let label = match p.login {
-                                Login::AppPassword => tr!("App-Passwort erstellen ↗", "Create app password ↗"),
+                                Login::AppPassword => {
+                                    tr!("App-Passwort erstellen ↗", "Create app password ↗")
+                                }
                                 _ => tr!("Einstellungen öffnen ↗", "Open settings ↗"),
                             };
                             if ui.link(RichText::new(label).color(ACCENT).strong()).clicked() {
@@ -472,17 +526,34 @@ impl AccountsApp {
             }
             ui.add_space(10.0);
         } else if let Some(h) = &self.form.hoster {
-            ui.label(RichText::new(trf!("Erkannt: {h} (eigene Domain)", "Detected: {h} (custom domain)")).color(OK).strong());
+            ui.label(
+                RichText::new(trf!("Erkannt: {h} (eigene Domain)", "Detected: {h} (custom domain)"))
+                    .color(OK)
+                    .strong(),
+            );
             ui.add_space(10.0);
         }
 
-        if Self::field(ui, tr!("Anzeigename im Menü", "Display name in menu"), &mut self.form.name, "Gmail", false).changed() {
+        if Self::field(
+            ui,
+            tr!("Anzeigename im Menü", "Display name in menu"),
+            &mut self.form.name,
+            "Gmail",
+            false,
+        )
+        .changed()
+        {
             self.form.name_touched = true;
         }
 
         let pw_hint = if self.form.editing.is_some() {
             tr!("unverändert lassen", "leave unchanged")
-        } else if self.form.provider.map(|p| p.login == Login::AppPassword).unwrap_or(false) {
+        } else if self
+            .form
+            .provider
+            .map(|p| p.login == Login::AppPassword)
+            .unwrap_or(false)
+        {
             tr!("App-Passwort", "App password")
         } else {
             tr!("Passwort", "Password")
@@ -498,7 +569,11 @@ impl AccountsApp {
                     .margin(Margin::symmetric(10, 8))
                     .desired_width(w),
             );
-            let eye = if self.show_password { tr!("Verbergen", "Hide") } else { tr!("Anzeigen", "Show") };
+            let eye = if self.show_password {
+                tr!("Verbergen", "Hide")
+            } else {
+                tr!("Anzeigen", "Show")
+            };
             if ui
                 .add(egui::Button::new(RichText::new(eye).color(MUTED).size(13.0)).min_size(Vec2::new(88.0, 34.0)))
                 .clicked()
@@ -512,12 +587,30 @@ impl AccountsApp {
             .default_open(self.form.provider.is_none() && !self.form.host.is_empty())
             .show(ui, |ui| {
                 ui.columns(2, |c| {
-                    Self::field(&mut c[0], tr!("IMAP-Server", "IMAP server"), &mut self.form.host, "imap.example.com", false);
+                    Self::field(
+                        &mut c[0],
+                        tr!("IMAP-Server", "IMAP server"),
+                        &mut self.form.host,
+                        "imap.example.com",
+                        false,
+                    );
                     Self::field(&mut c[1], "Port (SSL/TLS)", &mut self.form.port, "993", false);
                 });
                 ui.columns(2, |c| {
-                    Self::field(&mut c[0], tr!("Ordner", "Folder"), &mut self.form.mailbox, "INBOX", false);
-                    Self::field(&mut c[1], tr!("Klick öffnet", "Click opens"), &mut self.form.open, "https://…", false);
+                    Self::field(
+                        &mut c[0],
+                        tr!("Ordner", "Folder"),
+                        &mut self.form.mailbox,
+                        "INBOX",
+                        false,
+                    );
+                    Self::field(
+                        &mut c[1],
+                        tr!("Klick öffnet", "Click opens"),
+                        &mut self.form.open,
+                        "https://…",
+                        false,
+                    );
                 });
             });
 
@@ -559,7 +652,9 @@ impl AccountsApp {
             if matches!(self.status, Status::Error(_))
                 && !busy
                 && self.form.to_account().is_ok()
-                && ui.link(RichText::new(tr!("Trotzdem speichern", "Save anyway")).color(MUTED)).clicked()
+                && ui
+                    .link(RichText::new(tr!("Trotzdem speichern", "Save anyway")).color(MUTED))
+                    .clicked()
             {
                 self.save();
             }
@@ -592,16 +687,31 @@ impl AccountsApp {
         egui::Panel::top("header")
             .resizable(false)
             .show_separator_line(false)
-            .frame(egui::Frame::new().fill(BG).inner_margin(Margin { left: 22, right: 22, top: 18, bottom: 10 }))
+            .frame(egui::Frame::new().fill(BG).inner_margin(Margin {
+                left: 22,
+                right: 22,
+                top: 18,
+                bottom: 10,
+            }))
             .show(ui, |ui| self.header(ui));
         egui::Panel::left("list")
             .resizable(false)
             .exact_size(250.0)
             .show_separator_line(false)
-            .frame(egui::Frame::new().fill(BG).inner_margin(Margin { left: 22, right: 10, top: 8, bottom: 18 }))
+            .frame(egui::Frame::new().fill(BG).inner_margin(Margin {
+                left: 22,
+                right: 10,
+                top: 8,
+                bottom: 18,
+            }))
             .show(ui, |ui| self.account_list(ui));
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(BG).inner_margin(Margin { left: 14, right: 22, top: 8, bottom: 18 }))
+            .frame(egui::Frame::new().fill(BG).inner_margin(Margin {
+                left: 14,
+                right: 22,
+                top: 8,
+                bottom: 18,
+            }))
             .show(ui, |ui| {
                 egui::Frame::new()
                     .fill(CARD)
@@ -630,30 +740,37 @@ fn runtime() -> Result<tokio::runtime::Runtime, String> {
         .map_err(|e| e.to_string())
 }
 
-/// FlagPost-Farben und Windows-Schrift (Segoe UI) für egui.
+/// FlagPost-Farben und Systemschrift (Segoe UI bzw. Linux-Systemschrift) für egui.
 fn apply_theme(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
-    let windir = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into());
-    let regular = [
-        std::env::var("FLAGPOST_UI_FONT").unwrap_or_default(),
-        format!("{windir}\\Fonts\\segoeui.ttf"),
-    ];
-    let bold = [
-        std::env::var("FLAGPOST_UI_FONT_BOLD").unwrap_or_default(),
-        format!("{windir}\\Fonts\\seguisb.ttf"),
-    ];
-    let first = |paths: &[String]| paths.iter().filter(|p| !p.is_empty()).find_map(|p| std::fs::read(p).ok());
+    let (sys_regular, sys_bold) = crate::platform::ui_fonts();
+    let with_env = |var: &str, sys: Vec<std::path::PathBuf>| {
+        let mut v: Vec<std::path::PathBuf> = std::env::var_os(var)
+            .map(std::path::PathBuf::from)
+            .into_iter()
+            .collect();
+        v.extend(sys);
+        v
+    };
+    let regular = with_env("FLAGPOST_UI_FONT", sys_regular);
+    let bold = with_env("FLAGPOST_UI_FONT_BOLD", sys_bold);
+    let first = |paths: &[std::path::PathBuf]| paths.iter().find_map(|p| std::fs::read(p).ok());
     if let Some(bytes) = first(&regular) {
-        fonts.font_data.insert("ui".into(), std::sync::Arc::new(egui::FontData::from_owned(bytes)));
+        fonts
+            .font_data
+            .insert("ui".into(), std::sync::Arc::new(egui::FontData::from_owned(bytes)));
         if let Some(list) = fonts.families.get_mut(&egui::FontFamily::Proportional) {
             list.insert(0, "ui".into());
         }
     }
     if let Some(bytes) = first(&bold) {
-        fonts.font_data.insert("ui-bold".into(), std::sync::Arc::new(egui::FontData::from_owned(bytes)));
         fonts
-            .families
-            .insert(egui::FontFamily::Name("bold".into()), vec!["ui-bold".into(), "ui".into()]);
+            .font_data
+            .insert("ui-bold".into(), std::sync::Arc::new(egui::FontData::from_owned(bytes)));
+        fonts.families.insert(
+            egui::FontFamily::Name("bold".into()),
+            vec!["ui-bold".into(), "ui".into()],
+        );
     }
     ctx.set_fonts(fonts);
 
@@ -667,7 +784,12 @@ fn apply_theme(ctx: &egui::Context) {
     v.selection.stroke = Stroke::new(1.0, ACCENT);
     v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, BORDER);
     v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, TEXT);
-    for w in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
+    for w in [
+        &mut v.widgets.inactive,
+        &mut v.widgets.hovered,
+        &mut v.widgets.active,
+        &mut v.widgets.open,
+    ] {
         w.corner_radius = CornerRadius::same(8);
     }
     v.widgets.inactive.bg_fill = CARD_HOVER;
@@ -696,20 +818,24 @@ fn apply_theme(ctx: &egui::Context) {
 
 /// Öffnet das Fenster. Fehler (z. B. kein OpenGL) → Aufrufer fällt auf die Konsole zurück.
 pub fn run() -> Result<(), String> {
-    let icon = egui::IconData { rgba: icon::render_rgba(Look::NewMail, 64), width: 64, height: 64 };
+    let icon = egui::IconData {
+        rgba: icon::render_rgba(Look::NewMail, 64),
+        width: 64,
+        height: 64,
+    };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title(trf!("FlagPost – {}", "FlagPost – {}", tr!("Konten verwalten", "Manage accounts")))
+            .with_title(trf!(
+                "FlagPost – {}",
+                "FlagPost – {}",
+                tr!("Konten verwalten", "Manage accounts")
+            ))
             .with_inner_size([WIDTH, HEIGHT])
             .with_min_inner_size([700.0, 600.0])
             .with_icon(icon),
         centered: true,
         ..Default::default()
     };
-    eframe::run_native(
-        "FlagPost",
-        options,
-        Box::new(|cc| Ok(Box::new(AccountsApp::new(cc)))),
-    )
-    .map_err(|e| e.to_string())
+    eframe::run_native("FlagPost", options, Box::new(|cc| Ok(Box::new(AccountsApp::new(cc)))))
+        .map_err(|e| e.to_string())
 }

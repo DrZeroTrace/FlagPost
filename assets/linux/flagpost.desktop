@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=FlagPost
+GenericName=Mail notifier
+GenericName[de]=E-Mail-Benachrichtigung
+Comment=Shows new e-mail as a flag in the system tray
+Comment[de]=Zeigt neue E-Mails als Fahne im Infobereich
+Exec=flagpost
+Icon=flagpost
+Terminal=false
+StartupNotify=false
+Categories=Network;Email;
+Keywords=mail;e-mail;imap;notification;tray;
+Keywords[de]=Mail;E-Mail;IMAP;Benachrichtigung;Fahne;

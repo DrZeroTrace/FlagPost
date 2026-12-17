@@ -1,5 +1,6 @@
-//! Konfiguration: Liste der E-Mail-Konten als TOML in %APPDATA%\Dr.ZeroTrace\FlagPost.
-//! Passwörter stehen NICHT hier, sondern in der Windows-Anmeldeinformationsverwaltung.
+//! Konfiguration: Liste der E-Mail-Konten als TOML in %APPDATA%\Dr.ZeroTrace\FlagPost
+//! bzw. ~/.config/Dr.ZeroTrace/FlagPost unter Linux.
+//! Passwörter stehen NICHT hier, sondern im Passwortspeicher des Systems.
 
 use crate::i18n::Lang;
 use crate::trf;
@@ -33,7 +34,7 @@ pub struct Config {
     /// Oberflächensprache („de“ oder „en“). Fehlt sie, fragt FlagPost beim Start.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
-    /// Windows-Benachrichtigung bei neuer Mail (Absender und Betreff).
+    /// Benachrichtigung bei neuer Mail (Absender und Betreff).
     #[serde(default = "yes")]
     pub notifications: bool,
     /// Hinweiston bei neuer Mail.
@@ -45,7 +46,12 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Config {
-        Config { language: None, notifications: true, sound: true, accounts: Vec::new() }
+        Config {
+            language: None,
+            notifications: true,
+            sound: true,
+            accounts: Vec::new(),
+        }
     }
 }
 
@@ -70,6 +76,11 @@ fn default_mailbox() -> String {
 pub fn dir() -> PathBuf {
     let base = std::env::var_os("APPDATA")
         .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("XDG_CONFIG_HOME")
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute())
+        })
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
         .unwrap_or_else(|| PathBuf::from("."));
     base.join("Dr.ZeroTrace").join("FlagPost")
@@ -85,7 +96,14 @@ pub fn load() -> Result<Config, String> {
     let raw = match fs::read_to_string(&p) {
         Ok(s) => s,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Config::default()),
-        Err(e) => return Err(trf!("{} kann nicht gelesen werden: {}", "Cannot read {}: {}", p.display(), e)),
+        Err(e) => {
+            return Err(trf!(
+                "{} kann nicht gelesen werden: {}",
+                "Cannot read {}: {}",
+                p.display(),
+                e
+            ))
+        }
     };
     let cfg: Config =
         toml::from_str(&raw).map_err(|e| trf!("{} ist fehlerhaft: {}", "{} is invalid: {}", p.display(), e))?;
@@ -118,10 +136,18 @@ pub fn save(cfg: &Config) -> Result<(), String> {
         acc.validate()?;
     }
     let d = dir();
-    fs::create_dir_all(&d).map_err(|e| trf!("{} kann nicht angelegt werden: {}", "Cannot create {}: {}", d.display(), e))?;
+    fs::create_dir_all(&d).map_err(|e| {
+        trf!(
+            "{} kann nicht angelegt werden: {}",
+            "Cannot create {}: {}",
+            d.display(),
+            e
+        )
+    })?;
     let body = toml::to_string_pretty(cfg).map_err(|e| e.to_string())?;
     let content = format!(
-        "# FlagPost – accounts / Konten\n# Passwords are stored in the Windows Credential Manager, not in this file.\n\n{body}"
+        "# FlagPost – accounts / Konten\n# Passwords are stored in the {}, not in this file.\n\n{body}",
+        crate::secret::STORE_NAME
     );
     let tmp = d.join("config.toml.tmp");
     fs::write(&tmp, content).map_err(|e| trf!("Speichern fehlgeschlagen: {e}", "Saving failed: {e}"))?;
@@ -146,7 +172,11 @@ fn has_control(s: &str) -> bool {
 
 impl Account {
     pub fn validate(&self) -> Result<(), String> {
-        let ctx = if self.name.is_empty() { &self.username } else { &self.name };
+        let ctx = if self.name.is_empty() {
+            &self.username
+        } else {
+            &self.name
+        };
         if self.id.is_empty() || !self.id.chars().all(|c| c.is_ascii_alphanumeric()) {
             return Err(trf!("Konto „{ctx}“: ungültige ID", "Account “{ctx}”: invalid ID"));
         }
@@ -160,19 +190,33 @@ impl Account {
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-');
         if !host_ok {
-            return Err(trf!("Konto „{}“: ungültiger Servername „{}“", "Account “{}”: invalid server name “{}”", ctx, self.host));
+            return Err(trf!(
+                "Konto „{}“: ungültiger Servername „{}“",
+                "Account “{}”: invalid server name “{}”",
+                ctx,
+                self.host
+            ));
         }
         if self.port == 0 {
             return Err(trf!("Konto „{ctx}“: ungültiger Port", "Account “{ctx}”: invalid port"));
         }
         if self.username.trim().is_empty() || has_control(&self.username) {
-            return Err(trf!("Konto „{ctx}“: ungültiger Benutzername", "Account “{ctx}”: invalid user name"));
+            return Err(trf!(
+                "Konto „{ctx}“: ungültiger Benutzername",
+                "Account “{ctx}”: invalid user name"
+            ));
         }
         if self.mailbox.trim().is_empty() || has_control(&self.mailbox) {
-            return Err(trf!("Konto „{ctx}“: ungültiger Ordnername", "Account “{ctx}”: invalid folder name"));
+            return Err(trf!(
+                "Konto „{ctx}“: ungültiger Ordnername",
+                "Account “{ctx}”: invalid folder name"
+            ));
         }
         if has_control(&self.open) {
-            return Err(trf!("Konto „{ctx}“: ungültiges Öffnen-Ziel", "Account “{ctx}”: invalid open target"));
+            return Err(trf!(
+                "Konto „{ctx}“: ungültiges Öffnen-Ziel",
+                "Account “{ctx}”: invalid open target"
+            ));
         }
         Ok(())
     }
@@ -196,7 +240,11 @@ mod tests {
 
     #[test]
     fn roundtrip() {
-        let cfg = Config { language: Some("en".into()), accounts: vec![sample(), sample()], ..Config::default() };
+        let cfg = Config {
+            language: Some("en".into()),
+            accounts: vec![sample(), sample()],
+            ..Config::default()
+        };
         let text = toml::to_string_pretty(&cfg).unwrap();
         let back: Config = toml::from_str(&text).unwrap();
         assert_eq!(cfg, back);
@@ -216,5 +264,4 @@ mod tests {
         assert!(a.validate().is_err());
         assert!(sample().validate().is_ok());
     }
-
 }

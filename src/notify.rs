@@ -1,9 +1,9 @@
-//! Windows-Benachrichtigungen und Hinweiston bei neuer Mail.
+//! Benachrichtigungen und Hinweiston bei neuer Mail (Windows-Toasts bzw. freedesktop-Benachrichtigungen).
 
 #[cfg(test)]
 use crate::icon::{self, Look};
 use crate::mail::MailPreview;
-use crate::{config, tr, trf};
+use crate::{tr, trf};
 use std::path::PathBuf;
 
 /// Kennung, unter der Windows die Benachrichtigungen von FlagPost gruppiert.
@@ -27,15 +27,27 @@ pub fn compose(account: &str, count: usize, previews: &[MailPreview]) -> Message
     };
     let no_subject = tr!("(kein Betreff)", "(no subject)");
     match previews {
-        [] => Message { title, line1: String::new(), line2: String::new() },
+        [] => Message {
+            title,
+            line1: String::new(),
+            line2: String::new(),
+        },
         [one] if count == 1 => Message {
             title,
             line1: one.from.clone(),
-            line2: if one.subject.is_empty() { no_subject.into() } else { one.subject.clone() },
+            line2: if one.subject.is_empty() {
+                no_subject.into()
+            } else {
+                one.subject.clone()
+            },
         },
         many => {
             let line = |p: &MailPreview| {
-                let subject = if p.subject.is_empty() { no_subject } else { p.subject.as_str() };
+                let subject = if p.subject.is_empty() {
+                    no_subject
+                } else {
+                    p.subject.as_str()
+                };
                 if p.from.is_empty() {
                     subject.to_owned()
                 } else {
@@ -58,16 +70,11 @@ pub fn compose(account: &str, count: usize, previews: &[MailPreview]) -> Message
 }
 
 /// Pfad des Benachrichtigungs-Symbols (wird bei Bedarf erzeugt).
-#[cfg_attr(not(windows), allow(dead_code))]
 fn icon_path() -> PathBuf {
-    let base = std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(config::dir);
-    base.join("Dr.ZeroTrace").join("FlagPost").join("flagpost.png")
+    crate::platform::data_dir().join("flagpost.png")
 }
 
 /// Minimaler PNG-Schreiber (unkomprimiert) für das Symbol – spart eine Bildbibliothek.
-#[cfg_attr(not(windows), allow(dead_code))]
 pub fn encode_png(rgba: &[u8], width: u32, height: u32) -> Vec<u8> {
     fn crc32(data: &[u8]) -> u32 {
         let mut c = 0xFFFF_FFFFu32;
@@ -169,21 +176,116 @@ mod imp {
     /// Nur der Ton (wenn Benachrichtigungen aus sind): Windows-Systemklang „Neue E-Mail“.
     pub fn play_sound() {
         let alias: Vec<u16> = "MailBeep".encode_utf16().chain(std::iter::once(0)).collect();
-        unsafe { PlaySoundW(alias.as_ptr(), std::ptr::null_mut(), SND_ALIAS | SND_ASYNC | SND_NODEFAULT) };
+        unsafe {
+            PlaySoundW(
+                alias.as_ptr(),
+                std::ptr::null_mut(),
+                SND_ALIAS | SND_ASYNC | SND_NODEFAULT,
+            )
+        };
     }
 }
 
 #[cfg(not(windows))]
 mod imp {
-    use super::Message;
+    use super::{icon_path, Message};
+    use std::process::{Command, Stdio};
+    use std::sync::OnceLock;
 
-    pub fn init() {}
+    /// Ob der Benachrichtigungsdienst HTML-Auszeichnung im Text auswertet.
+    static MARKUP: OnceLock<bool> = OnceLock::new();
 
-    pub fn show(msg: &Message, _sound: bool, _on_click: impl Fn() + Send + 'static) {
-        eprintln!("{} – {} – {}", msg.title, msg.line1, msg.line2);
+    /// Einmal beim Start: Symbol ablegen und Fähigkeiten des Dienstes abfragen.
+    pub fn init() {
+        let path = icon_path();
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let png = super::encode_png(&crate::icon::render_rgba(crate::icon::Look::NewMail, 128), 128, 128);
+        let _ = std::fs::write(&path, png);
+        std::thread::spawn(|| {
+            let markup = notify_rust::get_capabilities()
+                .map(|caps| caps.iter().any(|c| c == "body-markup"))
+                .unwrap_or(false);
+            let _ = MARKUP.set(markup);
+        });
     }
 
-    pub fn play_sound() {}
+    /// Betreff und Absender stammen aus fremden Mails – nie als Auszeichnung auswerten lassen.
+    fn escape(s: &str) -> String {
+        if !MARKUP.get().copied().unwrap_or(true) {
+            return s.to_owned();
+        }
+        s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+    }
+
+    /// Zeigt eine Benachrichtigung. `on_click` läuft, wenn der Nutzer darauf klickt.
+    pub fn show(msg: &Message, sound: bool, on_click: impl Fn() + Send + 'static) {
+        let body = [msg.line1.as_str(), msg.line2.as_str()]
+            .iter()
+            .filter(|l| !l.is_empty())
+            .map(|l| escape(l))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let title = msg.title.clone();
+        let icon = icon_path();
+        if sound {
+            play_sound();
+        }
+        // Warten auf den Klick blockiert – eigener Faden je Benachrichtigung.
+        std::thread::spawn(move || {
+            let mut n = notify_rust::Notification::new();
+            n.appname("FlagPost")
+                .summary(&title)
+                .body(&body)
+                .hint(notify_rust::Hint::Category("email.arrived".into()))
+                .hint(notify_rust::Hint::DesktopEntry("flagpost".into()))
+                // Ton spielt FlagPost selbst – sonst käme er bei manchen Diensten doppelt.
+                .hint(notify_rust::Hint::SuppressSound(true))
+                .action("default", crate::tr!("Öffnen", "Open"));
+            match icon.to_str() {
+                Some(p) if icon.is_file() => n.icon(p),
+                _ => n.icon("mail-unread"),
+            };
+            match n.show() {
+                Ok(handle) => handle.wait_for_action(|action| {
+                    if action == "default" {
+                        on_click();
+                    }
+                }),
+                Err(e) => eprintln!("FlagPost: {e}"),
+            }
+        });
+    }
+
+    /// Ton „Neue E-Mail“ aus dem Klangthema des Systems; sonst die freedesktop-Datei.
+    pub fn play_sound() {
+        std::thread::spawn(|| {
+            let quiet = |cmd: &mut Command| {
+                cmd.stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status()
+                    .map(|s| s.success())
+            };
+            if quiet(Command::new("canberra-gtk-play").args(["-i", "message-new-email", "-d", "FlagPost"]))
+                .unwrap_or(false)
+            {
+                return;
+            }
+            let file = ["message-new-email.oga", "message-new-instant.oga", "message.oga"]
+                .iter()
+                .map(|f| std::path::Path::new("/usr/share/sounds/freedesktop/stereo").join(f))
+                .find(|p| p.is_file());
+            if let Some(file) = file {
+                for player in ["pw-play", "paplay"] {
+                    if quiet(Command::new(player).arg(&file)).unwrap_or(false) {
+                        return;
+                    }
+                }
+            }
+        });
+    }
 }
 
 pub use imp::{init, play_sound, show};
@@ -200,7 +302,10 @@ mod tests {
     use crate::i18n::{self, Lang};
 
     fn p(from: &str, subject: &str) -> MailPreview {
-        MailPreview { from: from.into(), subject: subject.into() }
+        MailPreview {
+            from: from.into(),
+            subject: subject.into(),
+        }
     }
 
     #[test]
