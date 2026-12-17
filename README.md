@@ -39,7 +39,7 @@ Most mail clients are heavy, noisy or want to live in the foreground. FlagPost d
   - Passwords stored in the system keyring — **Windows Credential Manager** or **GNOME Keyring / KWallet** on Linux — never in a file
   - No telemetry, no tracking, no cloud
   - Read-only: FlagPost never changes, moves or deletes your mail
-- **Desktop notifications** — sender and subject the moment a message arrives; click to open the inbox.
+- **Desktop notifications** — sender and subject the moment a message arrives; click to open the inbox. They fade out by themselves after a few seconds while the flag stays red.
 - **Preview in the menu** — the latest unread messages (sender — subject) right under each account; click one to open the inbox. Can be hidden, e.g. for screen sharing.
 - **Sound on new mail** — uses the system “new mail” sound; can be switched off.
 - **One-click inbox** — left-click opens your webmail or mail client and resets the flag.
